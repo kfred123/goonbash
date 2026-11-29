@@ -27,6 +27,31 @@ function setup(t: TestContext) {
   return { room, healer };
 }
 
+test("started room update passively heals living tanks but not dead tanks or minions", (t) => {
+  const { room, healer } = setup(t);
+  room.state.phase = "started";
+  healer.abilities.get("healer-aura")!.activeUntil = 0;
+  const livingTank = Object.assign(new Tank(), {
+    id: "tick-living", team: "red", state: "alive", hp: 50, maxHp: 100
+  });
+  const deadTank = Object.assign(new Tank(), {
+    id: "tick-dead", team: "red", state: "dead", hp: 0, maxHp: 100, respawnAt: Infinity
+  });
+  const minion = Object.assign(new Minion(), {
+    id: "tick-minion", team: "red", hp: 10, maxHp: 50, waypointX: 1000, waypointY: 900
+  });
+  room.state.tanks.set(livingTank.id, livingTank);
+  room.state.tanks.set(deadTank.id, deadTank);
+  room.state.minions.set(minion.id, minion);
+
+  room.update(1000);
+
+  assert.equal(livingTank.hp, 51);
+  assert.equal(deadTank.hp, 0);
+  assert.equal(deadTank.state, "dead");
+  assert.equal(minion.hp, 10);
+});
+
 test("passive healing heals living tanks on both teams but excludes dead tanks and minions", (t) => {
   const { room } = setup(t);
   const blue = Object.assign(new Tank(), { id: "blue-passive", team: "blue", state: "alive", hp: 50, maxHp: 100 });
