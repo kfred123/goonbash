@@ -166,8 +166,8 @@ test("impact uses current enemy centers, never intercepts or follows, and ignore
   assert.equal(ally.hp, 100);
   assert.equal(outside.hp, 100);
   assert.equal(ruin.hp, 0);
-  assert.equal(tower.hp, 128);
-  assert.equal(base.hp, 142.4); // 72 damage reduced 20% by the two living red towers
+  assert.equal(tower.hp, 164);
+  assert.equal(base.hp, 171.2); // 36 damage reduced 20% by the two living red towers
 });
 
 test("damage snapshots survive upgrades and shooter death; later shots use new values", (t) => {
@@ -186,7 +186,7 @@ test("damage snapshots survive upgrades and shooter death; later shots use new v
   assert.equal(red.hp, 0);
 });
 
-test("rank-ten blast deals 45.6 unit and 136.8 building damage from 12 launch fire damage", (t) => {
+test("rank-ten blast deals 45.6 unit and 68.4 building damage from 12 launch fire damage", (t) => {
   const { room, red, ability, fire } = setup(t);
   red.hp = 1000;
   ability.level = 10;
@@ -195,7 +195,7 @@ test("rank-ten blast deals 45.6 unit and 136.8 building damage from 12 launch fi
   fire();
   room["updateProjectiles"](1500);
   assert.ok(Math.abs(red.hp - 954.4) < 1e-9);
-  assert.ok(Math.abs(tower.hp - 863.2) < 1e-9);
+  assert.ok(Math.abs(tower.hp - 931.6) < 1e-9);
 });
 
 test("zero-distance and empty shots retain full delay and cooldown without retargeting", (t) => {
@@ -221,7 +221,7 @@ test("late-arriving enemies are hit, shields mitigate and multi-kills award once
   red.hp = 24;
   blue.x = 1400;
   const minion = Object.assign(new Minion(), { id: "minion", team: "red", x: 2000, y: 600, hp: 24 });
-  const tower = Object.assign(new Tower(), { id: "tower", team: "red", x: 1500, y: 600, hp: 72 });
+  const tower = Object.assign(new Tower(), { id: "tower", team: "red", x: 1500, y: 600, hp: 36 });
   room.state.minions.set(minion.id, minion);
   room.state.towers.set(tower.id, tower);
   fire();
@@ -234,7 +234,7 @@ test("late-arriving enemies are hit, shields mitigate and multi-kills award once
   assert.equal(blue.xp, 60);
   const stats = room.state.playerStats.get(blue.id)!;
   assert.equal(stats.kills, 1);
-  assert.equal(stats.damageDealt, 12 + 24 + 24 + 72);
+  assert.equal(stats.damageDealt, 12 + 24 + 24 + 36);
   room["updateProjectiles"](1500);
   assert.equal(blue.xp, 60);
   room["createBase"]("red", 2160, 900);
@@ -245,7 +245,7 @@ test("late-arriving enemies are hit, shields mitigate and multi-kills award once
 
 test("base destruction stops later shots and clears flight metadata; removal and dispose also clean up", (t) => {
   const { room, ability, fire } = setup(t);
-  const base = Object.assign(new Base(), { id: "base", team: "red", x: 1500, y: 600, hp: 72 });
+  const base = Object.assign(new Base(), { id: "base", team: "red", x: 1500, y: 600, hp: 36 });
   room.state.bases.set(base.id, base);
   fire();
   ability.cooldownEndsAt = 0;

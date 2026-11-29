@@ -67,7 +67,8 @@ export function chooseBotAbility(
     }
     case "damagedealer": {
       const mortar = ready("damagedealer-mortar");
-      const mortarTargets = mortar ? targets.filter(e => e.kind !== "barricade" && isWithinRange(self, e, mortar.range!)) : [];
+      const mortarTargets = mortar ? targets.filter(e => e.kind !== "barricade" && isWithinRange(self, e, mortar.range!)
+        && (isMobileUnit(e) || isWithinRange(self, e, self.fireRange))) : [];
       const structure = mortarTargets.find(e => e.kind === "base" || e.kind === "tower");
       if (structure) return { abilityId: "damagedealer-mortar", targetX: structure.x, targetY: structure.y };
       const rocket = ready("damagedealer-homing-rocket");
