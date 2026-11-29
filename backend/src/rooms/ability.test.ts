@@ -9,6 +9,7 @@ import {
   effectiveFireCooldown,
   canActivateRoleAbility,
   healOverTick,
+  passiveHealOverTick,
   homingRocketDamage,
   isValidRocketTarget,
   isValidShockTarget,
@@ -120,4 +121,11 @@ test("heal-over-tick increases HP by the per-second rate scaled by elapsed time,
   assert.equal(healOverTick(50, 100, 8, 1), 58);
   assert.equal(healOverTick(50, 100, 8, 0.5), 54);
   assert.equal(healOverTick(97, 100, 8, 1), 100);
+});
+
+test("passive heal uses one percent of current max HP and clamps to max HP", () => {
+  assert.equal(passiveHealOverTick(50, 100, 1), 51);
+  assert.equal(passiveHealOverTick(50, 100, 0.5), 50.5);
+  assert.equal(passiveHealOverTick(99.5, 100, 1), 100);
+  assert.equal(passiveHealOverTick(80, 145, 1), 81.45);
 });

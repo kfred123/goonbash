@@ -71,10 +71,10 @@ test("reduces HP by the damage amount and clamps it at zero", () => {
   assert.equal(applyDamage(0, 5), 0);
 });
 
-test("respawn delay scales exactly with the level at death", () => {
-  assert.equal(respawnDelayMs(1), 2000);
-  assert.equal(respawnDelayMs(5), 10000);
-  assert.equal(respawnDelayMs(10), 20000);
+test("respawn delay has a five-second level-1 minimum and scales with later levels", () => {
+  assert.equal(respawnDelayMs(1), 5000);
+  assert.equal(respawnDelayMs(5), 13000);
+  assert.equal(respawnDelayMs(10), 23000);
 });
 
 test("respawning restores full HP without moving the preview", () => {

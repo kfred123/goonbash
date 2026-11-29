@@ -27,6 +27,32 @@ function setup(t: TestContext) {
   return { room, healer };
 }
 
+test("passive healing heals living tanks on both teams but excludes dead tanks and minions", (t) => {
+  const { room } = setup(t);
+  const blue = Object.assign(new Tank(), { id: "blue-passive", team: "blue", state: "alive", hp: 50, maxHp: 100 });
+  const red = Object.assign(new Tank(), { id: "red-passive", team: "red", state: "alive", hp: 80, maxHp: 145 });
+  const full = Object.assign(new Tank(), { id: "full-passive", team: "blue", state: "alive", hp: 100, maxHp: 100 });
+  const dead = Object.assign(new Tank(), { id: "dead-passive", team: "blue", state: "dead", hp: 0, maxHp: 100 });
+  const minion = Object.assign(new Minion(), { id: "passive-minion", team: "blue", hp: 10, maxHp: 50 });
+  room.state.tanks.set(blue.id, blue);
+  room.state.tanks.set(red.id, red);
+  room.state.tanks.set(full.id, full);
+  room.state.tanks.set(dead.id, dead);
+  room.state.minions.set(minion.id, minion);
+
+  room["resolvePassiveTankHealing"](1);
+
+  assert.equal(blue.hp, 51);
+  assert.equal(red.hp, 81.45);
+  assert.equal(full.hp, 100);
+  assert.equal(dead.hp, 0);
+  assert.equal(minion.hp, 10);
+
+  room["resolvePassiveTankHealing"](100);
+  assert.equal(blue.hp, 100);
+  assert.equal(red.hp, 145);
+});
+
 test("active aura heals living allied minions at the same rate as tanks, up to max HP", (t) => {
   const { room, healer } = setup(t);
   const tank = Object.assign(new Tank(), { id: "ally", team: "blue", x: 1072, y: 996, hp: 10 });

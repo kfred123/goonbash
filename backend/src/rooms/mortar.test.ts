@@ -238,7 +238,7 @@ test("late-arriving enemies are hit, shields mitigate and multi-kills award once
   room["updateProjectiles"](1500);
   assert.equal(blue.xp, 60);
   room["createBase"]("red", 2160, 900);
-  room["resolveRespawns"](Date.now() + 4000);
+  room["resolveRespawns"](Date.now() + 5000);
   assert.equal(red.state, "alive");
   assert.equal(red.hp, red.maxHp);
 });

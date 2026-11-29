@@ -265,7 +265,7 @@ test("a wounded medium healer breaks its lock, uses speed and stops taking fire 
   assert.ok(bot.x < ally.x && bot.hp > 0);
   const coveredHp = bot.hp;
   for (let i = 0; i < 15; i++) room.update(100);
-  assert.equal(bot.hp, coveredHp);
+  assert.ok(bot.hp >= coveredHp);
 });
 
 test("intentional leave immediately transfers the existing started-match tank to a bot", async t => {
