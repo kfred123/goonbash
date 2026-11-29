@@ -58,7 +58,7 @@ function routeAroundAlly(self: BotObservation["self"], goal: Point, allies: BotE
     const lateral = (entity.x - self.x) * px + (entity.y - self.y) * py;
     const clearance = self.radius + botObstacleRadius(entity) + PATH_CLEARANCE;
     return { entity, along, lateral, clearance };
-  }).filter(({ along, lateral, clearance }) => along > 0 && along < length
+  }).filter(({ along, lateral, clearance }) => along > 0 && along <= length
     && Math.abs(lateral) < clearance)
     .sort((a, b) => a.along - b.along || a.entity.id.localeCompare(b.entity.id));
 
@@ -79,10 +79,6 @@ function routeAroundAlly(self: BotObservation["self"], goal: Point, allies: BotE
 
 function laneObjective(self: BotObservation["self"], allies: BotEntity[]): Point {
   const base = allies.find(ally => ally.kind === "base");
-  if (base && distance(self, base) < 4 * (self.radius + botObstacleRadius(base) + PATH_CLEARANCE)) {
-    const middle = ARENA_LANES[1];
-    return self.team === "blue" ? middle[middle.length - 1] : middle[0];
-  }
   let nearestDistance = Infinity;
   let goal: Point = self;
   for (const lane of [ARENA_LANES[1], ARENA_LANES[0], ARENA_LANES[2]]) {
@@ -97,10 +93,17 @@ function laneObjective(self: BotObservation["self"], allies: BotEntity[]): Point
       const separation = distance(self, projection);
       if (separation >= nearestDistance) continue;
       nearestDistance = separation;
+      const waypointOccupied = allies.some(ally => ally.id !== self.id && distance(ally, to)
+        < self.radius + botObstacleRadius(ally) + PATH_CLEARANCE);
       goal = separation > LANE_REJOIN_DISTANCE && !(index === 1 && t === 0)
         && segmentClearsAllies(self, projection, self, allies) && segmentClearsAllies(projection, to, self, allies) ? projection
-        : t >= 1 - 1e-6 && index + 1 < path.length ? path[index + 1] : to;
+        : t >= 1 - 1e-6 && index + 1 < path.length ? path[index + 1]
+          : waypointOccupied && index + 1 < path.length ? path[index + 1] : to;
     }
+  }
+  if (base && !segmentClearsAllies(self, goal, self, [base])) {
+    const middle = ARENA_LANES[1];
+    return self.team === "blue" ? middle[middle.length - 1] : middle[0];
   }
   return goal;
 }
@@ -115,19 +118,21 @@ function structureThreat(enemies: BotEntity[], allies: BotEntity[]): BotEntity |
   return threats[0]?.enemy;
 }
 
-function defensivePosition({ self, enemies, allies }: BotObservation): Point | undefined {
+function defensivePosition({ self, enemies, allies }: BotObservation, structureThreat?: BotEntity): Point | undefined {
   if (self.difficulty === "easy") return;
   const wounded = self.hp <= self.maxHp * (self.difficulty === "hard" ? 0.65 : 0.5);
   if (!wounded && self.role === "tank") return;
 
   // A distant objective seen by a teammate is not necessarily a threat to this bot.
-  let threat: BotEntity | undefined;
+  let threat: BotEntity | undefined = wounded ? undefined : structureThreat;
   let clearance = 2 * COVER_GAP;
-  for (const enemy of enemies) {
-    const gap = distance(self, enemy) - enemy.fireRange;
-    if (enemy.fireRange > 0 && (gap < clearance || (gap === clearance && (!threat || enemy.id < threat.id)))) {
-      threat = enemy;
-      clearance = gap;
+  if (!threat) {
+    for (const enemy of enemies) {
+      const gap = distance(self, enemy) - enemy.fireRange;
+      if (enemy.fireRange > 0 && (gap < clearance || (gap === clearance && (!threat || enemy.id < threat.id)))) {
+        threat = enemy;
+        clearance = gap;
+      }
     }
   }
   if (!threat) return;
@@ -182,7 +187,7 @@ export function decideBot(observation: BotObservation, now: number): BotDecision
     ordered.splice(ordered.indexOf(threat), 1);
     ordered.unshift(threat);
   }
-  const position = defensivePosition(observation);
+  const position = defensivePosition(observation, threat);
   const approach = target && !isWithinRange(self, target, self.fireRange)
     ? routeAroundAlly(self, target, allies) : undefined;
   const command = position ?? (target

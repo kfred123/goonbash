@@ -180,7 +180,7 @@ test("bot movement and attacks use the normal simulation and fire cooldown", t =
   assert.ok(bot.fireCooldown > 0 && bot.fireCooldown < afterShot);
 });
 
-test("a bot behind its allied base takes a visible detour and resumes toward the objective", t => {
+test("a bot behind its allied base takes a visible detour and rejoins the nearest lane", t => {
   const { room, clients, send } = setup(t, 1);
   send(0, "add_bot", { team: "blue", role: "tank", difficulty: "easy" });
   const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
@@ -194,7 +194,7 @@ test("a bot behind its allied base takes a visible detour and resumes toward the
 
   for (let i = 0; i < 80; i++) room.update(100);
 
-  assert.ok(bot.x > 330, `expected bot to pass the allied base, got x=${bot.x}, y=${bot.y}, target=${bot.moveTargetX},${bot.moveTargetY}, has=${bot.hasMoveTarget}, lock=${bot.lockedTargetId}`);
+  assert.ok(bot.y < 700, `expected bot to rejoin its lane, got x=${bot.x}, y=${bot.y}, target=${bot.moveTargetX},${bot.moveTargetY}, has=${bot.hasMoveTarget}, lock=${bot.lockedTargetId}`);
 });
 
 test("a bot rejoins its lane after passing an allied blocker", t => {

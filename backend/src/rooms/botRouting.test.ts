@@ -45,6 +45,27 @@ test("bots rejoin a lane and do not cut across it for distant visible objectives
   assert.deepEqual(decideBot(bot, 0).command, { targetId: "nearby" });
 });
 
+test("bots stay on outer lanes near their base when the base does not block the route", () => {
+  const lane = ARENA_LANES[0];
+  const bot = observation("blue", 300, 800);
+  bot.allies.push(entity("base", "base", 240, 900));
+  assert.deepEqual(decideBot(bot, 0).command, lane[1]);
+});
+
+test("bots leave an outer lane to escape when their base blocks the route", () => {
+  const bot = observation("blue", 160, 900);
+  bot.allies.push(entity("base", "base", 240, 900));
+  assert.notDeepEqual(decideBot(bot, 0).command, ARENA_LANES[0][1]);
+});
+
+test("bots pass allied tanks occupying an outer-lane turn", () => {
+  const lane = ARENA_LANES[0];
+  const bot = observation("blue", lane[1].x - 50, lane[1].y);
+  bot.allies.push(entity("blocker", "tank", lane[1].x, lane[1].y));
+  assert.notDeepEqual(decideBot(bot, 0).command, lane[1]);
+  assert.notDeepEqual(decideBot(bot, 0).command, { targetId: "blocker" });
+});
+
 test("visible threats to the base and towers take priority over unrelated enemies", () => {
   for (const team of ["blue", "red"] as const) {
     for (const difficulty of ["easy", "medium", "hard"] as const) {
@@ -61,6 +82,20 @@ test("visible threats to the base and towers take priority over unrelated enemie
       assert.deepEqual(decideBot(bot, 0).command, { targetId: "nearby" });
     }
   }
+});
+
+test("healthy non-tanks position cover relative to a selected structure threat", () => {
+  const bot = observation("blue", 1200, 800);
+  bot.self.difficulty = "medium";
+  bot.self.role = "support";
+  const tower = entity("tower", "tower", 1200, 900);
+  tower.fireRange = 0;
+  bot.allies.push(tower, entity("cover", "tank", 1200, 900));
+  bot.enemies.push(entity("unrelated", "tank", 1000, 800), entity("tower-threat", "tank", 1200, 1000));
+  const command = decideBot(bot, 0).command;
+  assert.ok(!("targetId" in command));
+  assert.ok(Math.abs(command.x - 1248) < 1);
+  assert.ok(Math.abs(command.y - 828) < 1);
 });
 
 test("concealed enemies near a structure do not affect defense decisions", () => {
