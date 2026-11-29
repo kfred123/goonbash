@@ -51,9 +51,12 @@ test("Mortar rank endpoints preserve range, blast size, flight time and siege bo
   const last = computeAbilityConfigForLevel("damagedealer-mortar", 10);
   assert.deepEqual(first, {
     cooldownMs: 24000, durationMs: 0, magnitude: 2, range: 900, radius: 120,
-    flightDurationMs: 1500, buildingMultiplier: 3
+    flightDurationMs: 1500, buildingMultiplier: 1.5
   });
   assert.deepEqual(last, { ...first, cooldownMs: 17520, magnitude: 3.8 });
+  for (let level = 1; level <= MAX_ABILITY_LEVEL; level++) {
+    assert.equal(computeAbilityConfigForLevel("damagedealer-mortar", level).buildingMultiplier, 1.5);
+  }
 });
 
 test("ability level scales cooldown and ability-specific magnitudes", () => {

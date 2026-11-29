@@ -76,7 +76,7 @@ export const ABILITY_DEFINITIONS: Record<AbilityId, AbilityDefinition> = {
   },
   "damagedealer-mortar": {
     id: "damagedealer-mortar", role: "damagedealer", name: "Mortar",
-    config: { cooldownMs: 24000, durationMs: 0, magnitude: 2, range: 900, radius: 120, flightDurationMs: 1500, buildingMultiplier: 3 }
+    config: { cooldownMs: 24000, durationMs: 0, magnitude: 2, range: 900, radius: 120, flightDurationMs: 1500, buildingMultiplier: 1.5 }
   },
   "scout-weitsicht": {
     id: "scout-weitsicht", role: "scout", name: "Weitsicht",
