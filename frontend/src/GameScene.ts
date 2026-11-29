@@ -50,6 +50,9 @@ import { clampZoom, DEFAULT_ZOOM, wheelZoom } from './cameraZoom.js';
 import { TouchZoomController } from './cameraZoomInput.js';
 import { drawBarricade, isBarricadePresented } from './barricadeVisuals.js';
 import { reconnectWithinDeadline } from './reconnectAttempt.js';
+import { backendEndpoints, isAndroid } from './backendConfig.js';
+import { App } from '@capacitor/app';
+import { AndroidAbilityHud, setAndroidPresentation } from './androidPresentation.js';
 
 const ROLE_ORDER: Role[] = ['healer', 'tank', 'damagedealer', 'scout'];
 
@@ -106,6 +109,10 @@ export class GameScene extends Phaser.Scene {
   private reconnecting = false;
   private reconnectController?: AbortController;
   private arenaStarted = false;
+  private foreground = true;
+  private menuScreen: 'main' | 'lobbies' | 'create' | 'waiting' | 'results' = 'main';
+  private androidHud?: AndroidAbilityHud;
+  private touchAim?: { x: number; y: number };
   private resultsShown = false;
   private resultSorts: Record<'red' | 'blue', MatchResultsSort> = {
     red: { stat: 'kills', direction: 'desc' },
@@ -167,8 +174,8 @@ export class GameScene extends Phaser.Scene {
   private static readonly WORLD_WIDTH = WORLD_WIDTH;
   private static readonly WORLD_HEIGHT = WORLD_HEIGHT;
   private static readonly CAMERA_LERP = 0.1;
-  private readonly backendHttpUrl = (import.meta as any).env?.VITE_BACKEND_HTTP_URL || `${window.location.protocol}//${window.location.hostname}:2567`;
-  private readonly backendWsUrl = (import.meta as any).env?.VITE_BACKEND_WS_URL || `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.hostname}:2567`;
+  private readonly backendHttpUrl = backendEndpoints.http;
+  private readonly backendWsUrl = backendEndpoints.ws;
 
   constructor() {
     super({ key: 'GameScene' });
@@ -186,6 +193,12 @@ export class GameScene extends Phaser.Scene {
     this.resultsShown = false;
     this.viewportWidth = this.scale.width;
     this.viewportHeight = this.scale.height;
+    const androidScroll = isAndroid ? document.getElementById('android-scroll') : null;
+    if (isAndroid && !androidScroll) throw new Error('Android scroll viewport is not initialized');
+    const updateAndroidBounds = () => this.scale.updateBounds();
+    androidScroll?.addEventListener('scroll', updateAndroidBounds);
+    const touch = this.input.manager.touch;
+    const previousTouchCapture = touch?.capture;
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
     this.cameras.main.setBounds(0, 0, GameScene.WORLD_WIDTH, GameScene.WORLD_HEIGHT);
     this.uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height, false, 'ui');
@@ -237,6 +250,8 @@ export class GameScene extends Phaser.Scene {
       if (this.room) void this.room.leave().catch((error) => console.error('[GameScene] Failed to leave room on shutdown', error));
       this.clearArenaPresentation();
       this.destroyMenuElements();
+      androidScroll?.removeEventListener('scroll', updateAndroidBounds);
+      if (isAndroid && touch && previousTouchCapture !== undefined) touch.capture = previousTouchCapture;
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize, this);
       this.events.off(Phaser.Scenes.Events.PRE_RENDER, this.updateCameraFilters, this);
       this.game.canvas.removeEventListener('wheel', this.handleCanvasWheel);
@@ -246,6 +261,65 @@ export class GameScene extends Phaser.Scene {
       if (mouse && previousPreventDefaultWheel !== undefined) mouse.preventDefaultWheel = previousPreventDefaultWheel;
     });
     this.showMainMenu();
+    if (isAndroid) {
+      void Promise.all([
+        App.addListener('backButton', () => this.handleAndroidBack()),
+        App.addListener('appStateChange', ({ isActive }) => this.handleAndroidState(isActive))
+      ]).then(listeners => {
+        const dispose = () => {
+          for (const listener of listeners) {
+            void listener.remove().catch(error => console.error('[GameScene] Failed to remove Android listener', error));
+          }
+        };
+        if (!this.sys.isActive()) dispose();
+        else this.events.once(Phaser.Scenes.Events.SHUTDOWN, dispose);
+      }).catch(error => {
+        console.error('[GameScene] Failed to initialize Android lifecycle', error);
+        this.statusText.setText('Android lifecycle initialization failed. Restart the app.').setColor('#ff8888');
+      });
+    }
+  }
+
+  private handleAndroidState(active: boolean) {
+    this.foreground = active;
+    this.touchZoom.reset();
+    this.androidHud?.cancelTouches();
+    this.cancelRocketTargetSelection();
+    if (active && this.room?.connection && !this.room.connection.isOpen && !this.reconnecting) {
+      if (this.room.state.phase === 'started') void this.reconnectToRoom(this.room);
+      else this.backToMainMenu('Connection lost. Please join the lobby again.');
+    }
+  }
+
+  private handleAndroidBack() {
+    if (document.activeElement instanceof HTMLInputElement) {
+      document.activeElement.blur();
+      return;
+    }
+    if (this.weaponSelection) {
+      this.cancelRocketTargetSelection();
+      return;
+    }
+    if (this.botDraft && this.room) {
+      this.botDraft = null;
+      this.showWaitingLobby(this.room.state);
+      return;
+    }
+    if (this.isMatchActive()) {
+      if (window.confirm('Leave this match?')) this.backToMainMenu();
+    } else if (this.room) this.backToMainMenu();
+    else if (this.menuScreen === 'create') this.showLobbyMenu();
+    else if (this.menuScreen !== 'main') this.showMainMenu();
+    else void App.exitApp().catch(error => console.error('[GameScene] Failed to close Android app', error));
+  }
+
+  private setAndroidLayout(arena: boolean, menuHeight = 760) {
+    if (!isAndroid) return;
+    setAndroidPresentation(arena, menuHeight);
+    if (this.input.manager.touch) this.input.manager.touch.capture = arena;
+    const container = document.getElementById('game-container')!;
+    this.scale.getParentBounds();
+    this.scale.resize(container.clientWidth, container.clientHeight);
   }
 
   /** Stops the camera following the local player and resets it to the origin, for menu/lobby screens with no arena. */
@@ -257,12 +331,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   private isMatchActive() {
-    return this.arenaStarted && !this.resultsShown && this.room?.state.phase === 'started';
+    return this.foreground && this.arenaStarted && !this.resultsShown && this.room?.state.phase === 'started';
   }
 
   private isZoomablePoint(point: { x: number; y: number }) {
     if (point.x < 0 || point.x >= this.scale.width || point.y < 0 ||
-        point.y >= this.scale.height - GameScene.HUD_BAR_HEIGHT || this.fog?.contains(point)) return false;
+        point.y >= this.scale.height - (isAndroid ? 0 : GameScene.HUD_BAR_HEIGHT) || this.fog?.contains(point)) return false;
     return ![this.statusText, this.arenaTitle, this.rocketTargetHint].some(
       element => element?.visible && element.getBounds().contains(point.x, point.y)
     );
@@ -295,13 +369,13 @@ export class GameScene extends Phaser.Scene {
       this.handlePointerClick(pointer);
       return;
     }
-    if (!this.isMatchActive()) return;
+    if (!this.isMatchActive() && !isAndroid) return;
     const touchCount = 'touches' in pointer.event ? pointer.event.touches.length : 1;
-    this.touchZoom.start(pointer.id, pointer, this.isZoomablePoint(pointer), this.cameras.main.zoom, touchCount);
+    this.touchZoom.start(pointer.id, pointer, this.isMatchActive() && this.isZoomablePoint(pointer), this.cameras.main.zoom, touchCount);
   }
 
   private handlePointerDownOutside(pointer: Phaser.Input.Pointer) {
-    if (!pointer.wasTouch || !this.isMatchActive()) return;
+    if (!pointer.wasTouch || (!this.isMatchActive() && !isAndroid)) return;
     const touchCount = 'touches' in pointer.event ? pointer.event.touches.length : 1;
     this.touchZoom.start(pointer.id, pointer, false, this.cameras.main.zoom, touchCount);
   }
@@ -364,6 +438,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private showMainMenu(message = '') {
+    this.menuScreen = 'main';
+    this.setAndroidLayout(false);
     this.resetCamera();
     this.destroyMenuElements();
     if (!this.playerName) this.playerName = this.loadStoredName();
@@ -403,6 +479,11 @@ export class GameScene extends Phaser.Scene {
       padding: '4px 8px',
       boxSizing: 'border-box'
     });
+    if (isAndroid) {
+      input.style.top = '236px';
+      input.style.height = '48px';
+      input.enterKeyHint = gameName ? 'done' : 'next';
+    }
     container.appendChild(input);
     input.focus();
     this.nameInputEl = input;
@@ -413,7 +494,7 @@ export class GameScene extends Phaser.Scene {
     this.nameInputEl = null;
   }
 
-  private backToMainMenu() {
+  private backToMainMenu(message = '') {
     if (this.leavingRoom) return;
     this.leavingRoom = true;
     this.reconnecting = false;
@@ -432,10 +513,12 @@ export class GameScene extends Phaser.Scene {
     this.clearArenaPresentation();
     this.room = undefined as unknown as Room<GameState>;
     this.leavingRoom = false;
-    this.showMainMenu();
+    this.showMainMenu(message);
   }
 
   private showLobbyMenu(message = '') {
+    this.menuScreen = 'lobbies';
+    this.setAndroidLayout(false);
     this.resetCamera();
     this.destroyMenuElements();
     this.addMenuText(400, 90, 'GOONBASH', 42, '#ffffff', true);
@@ -454,6 +537,7 @@ export class GameScene extends Phaser.Scene {
       if (!response.ok) throw new Error(`Lobby request failed (${response.status})`);
       const data = await response.json() as { lobbies: LobbyInfo[] };
       if (revision !== this.menuRevision) return;
+      if (isAndroid) this.setAndroidLayout(false, Math.max(760, 320 + data.lobbies.length * 58));
       listStatus.destroy();
       if (message) this.addMenuText(400, 245, message, 13, '#ffaaaa');
       if (data.lobbies.length === 0) {
@@ -476,6 +560,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private showCreateLobby(initialName = '', message = '') {
+    this.menuScreen = 'create';
+    this.setAndroidLayout(false);
     this.resetCamera();
     this.destroyMenuElements();
     this.addMenuText(400, 140, 'CREATE GAME', 32, '#ffffff', true);
@@ -552,7 +638,7 @@ export class GameScene extends Phaser.Scene {
       if (this.arenaStarted && connectedRoom.state.phase === 'started') {
         void this.reconnectToRoom(connectedRoom);
       } else {
-        this.backToMainMenu();
+        this.backToMainMenu('Connection lost. Please join the lobby again.');
       }
     });
     room.onMessage(INVALID_TARGET_MESSAGE, (message: InvalidTargetMessage) => {
@@ -733,21 +819,25 @@ export class GameScene extends Phaser.Scene {
     if (shouldReturnToMenu) {
       this.statusText.setText('Reconnection failed. Returning to the main menu.');
       this.statusText.setColor('#ff8888');
-      this.backToMainMenu();
+      this.backToMainMenu('Reconnection failed. Please join a game again.');
     }
   }
 
   private createArena(lobbyName: string) {
+    this.setAndroidLayout(true);
     this.clearArenaPresentation();
     this.resetCamera();
     this.cameras.main.setZoom(clampZoom(DEFAULT_ZOOM, this.scale));
     this.destroyMenuElements();
     this.createTilemap();
-    this.arenaTitle = this.add.text(this.viewportX(400), 20, lobbyName, { color: '#ffffff', fontSize: '24px', fontStyle: 'bold' })
+    this.arenaTitle = this.add.text(this.viewportX(400), isAndroid ? 50 : 20, lobbyName, {
+      color: '#ffffff', fontSize: isAndroid ? '16px' : '24px', fontStyle: 'bold'
+    })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(1500)
       .setScale(this.viewportScale());
+    if (isAndroid) this.fitMenuText(this.arenaTitle, lobbyName, Math.max(0, this.scale.width - 180));
     this.createAbilityHud();
     this.fog = new FogPresentation(this);
     this.rebuildVision();
@@ -880,6 +970,8 @@ export class GameScene extends Phaser.Scene {
 
   private showMatchResults(state: GameState) {
     if (!this.room) return;
+    this.menuScreen = 'results';
+    this.setAndroidLayout(false);
     this.destroyRespawnCountdown();
     this.resultsShown = true;
     this.arenaStarted = true;
@@ -942,9 +1034,21 @@ export class GameScene extends Phaser.Scene {
         fontStyle: 'bold'
       }).setOrigin(0.5).setDepth(3002).setScale(this.viewportScale()).setInteractive({ useHandCursor: true });
       heading.on('pointerdown', () => {
+        if (isAndroid) return;
         this.resultSorts[team] = nextMatchResultsSort(this.resultSorts[team], stat);
         this.showMatchResults(this.room.state);
       });
+      if (isAndroid) {
+        heading.setInteractive(new Phaser.Geom.Rectangle(
+          heading.width / 2 - 28, heading.height / 2 - 24, 56, 48
+        ), Phaser.Geom.Rectangle.Contains);
+        heading.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+          if (!pointer.wasCanceled && this.touchZoom.canTap(pointer.id)) {
+            this.resultSorts[team] = nextMatchResultsSort(this.resultSorts[team], stat);
+            this.showMatchResults(this.room.state);
+          }
+        });
+      }
       this.menuElements.push(heading);
     });
 
@@ -981,9 +1085,11 @@ export class GameScene extends Phaser.Scene {
   private showWaitingLobby(state: GameState) {
     if (this.arenaStarted || !this.room) return;
     if (!canManageBots(state, this.room.sessionId)) this.botDraft = null;
+    this.menuScreen = 'waiting';
+    const pageSize = isAndroid ? 1 : 3;
     for (const team of ['red', 'blue'] as const) {
       const count = [...state.tanks.values()].filter(tank => tank.team === team).length;
-      this.rosterOffsets[team] = Phaser.Math.Clamp(this.rosterOffsets[team], 0, Math.max(0, count - 3));
+      this.rosterOffsets[team] = Phaser.Math.Clamp(this.rosterOffsets[team], 0, Math.max(0, count - pageSize));
     }
     const renderKey = JSON.stringify([
       state.lobbyName, state.phase, state.hostSessionId, state.countdownSeconds, state.countdownCancelReason,
@@ -1010,7 +1116,7 @@ export class GameScene extends Phaser.Scene {
       this.addMenuText(x, 146, `TEAM ${team.toUpperCase()}  (${players.length})`, 18, team === 'red' ? '#ff9999' : '#99bbff', true);
       if (players.length === 0) this.addMenuText(x, 220, 'No players yet', 14, '#8899aa');
       const offset = this.rosterOffsets[team];
-      players.slice(offset, offset + 3).forEach(([id, tank], index) => {
+      players.slice(offset, offset + pageSize).forEach(([id, tank], index) => {
         const y = 174 + index * 43;
         const name = `${tank.name}${tank.controllerType === 'bot' ? ` [${tank.botDifficulty}]` : id === this.room.sessionId ? ' (You)' : ''}`;
         const nameText = this.addMenuText(x - 158, y, name, 12, '#e0e7ef').setOrigin(0, 0.5);
@@ -1025,13 +1131,13 @@ export class GameScene extends Phaser.Scene {
           this.menuElements.push(check);
         }
         if (tank.controllerType === 'bot' && canManageBots(state, this.room.sessionId)) {
-          this.addButton(x - 75, y + 17, 136, 20, 'Team wechseln', () => {
+          this.addButton(x - 75, y + (isAndroid ? 40 : 17), 136, 20, 'Team wechseln', () => {
             const request = getBotMoveRequest(this.room.state, this.room.sessionId, id);
             if (!request || this.botDraft) return;
             this.lobbyError = '';
             this.room.send('change_bot_team', request);
           }, true, 11);
-          this.addButton(x + 72, y + 17, 110, 20, 'Entfernen', () => {
+          this.addButton(x + 72, y + (isAndroid ? 40 : 17), 110, 20, 'Entfernen', () => {
             const request = getBotRemoveRequest(this.room.state, this.room.sessionId, id);
             if (!request || this.botDraft) return;
             this.lobbyError = '';
@@ -1039,13 +1145,14 @@ export class GameScene extends Phaser.Scene {
           }, true, 11);
         }
       });
-      if (players.length > 3) {
-        this.addButton(x - 116, 299, 64, 22, 'UP', () => this.scrollRoster(team, -1), offset > 0, 11);
-        this.addMenuText(x, 299, `${offset + 1}-${Math.min(offset + 3, players.length)} / ${players.length}`, 11, '#c8d4e2');
-        this.addButton(x + 116, 299, 64, 22, 'DOWN', () => this.scrollRoster(team, 1), offset + 3 < players.length, 11);
+      if (players.length > pageSize) {
+        const y = isAndroid ? 275 : 299;
+        this.addButton(x - 116, y, 64, 22, 'UP', () => this.scrollRoster(team, -1), offset > 0, 11);
+        this.addMenuText(x, y, `${offset + 1}-${Math.min(offset + pageSize, players.length)} / ${players.length}`, 11, '#c8d4e2');
+        this.addButton(x + 116, y, 64, 22, 'DOWN', () => this.scrollRoster(team, 1), offset + pageSize < players.length, 11);
       }
       if (canManageBots(state, this.room.sessionId)) {
-        this.addButton(x, 326, 140, 25, 'Hinzufuegen', () => {
+        this.addButton(x, isAndroid ? 332 : 326, 140, 25, 'Hinzufuegen', () => {
           if (!canManageBots(this.room.state, this.room.sessionId) || this.room.state.tanks.size >= LOBBY_CAPACITY) return;
           this.botDraft = newBotDraft(team);
           this.showWaitingLobby(this.room.state);
@@ -1058,24 +1165,24 @@ export class GameScene extends Phaser.Scene {
         this.room.send(type, value);
       }
     };
-    this.addButton(220, 378, 150, 34, 'JOIN RED', () => sendChoice('change_team', 'red'), controls.canChoose);
-    this.addButton(580, 378, 150, 34, 'JOIN BLUE', () => sendChoice('change_team', 'blue'), controls.canChoose);
-    this.addMenuText(400, 415, myTank?.ready ? 'ROLE LOCKED WHILE READY' : 'CHOOSE YOUR ROLE', 14, '#aaaaff', true);
+    this.addButton(220, isAndroid ? 392 : 378, 150, 34, 'JOIN RED', () => sendChoice('change_team', 'red'), controls.canChoose);
+    this.addButton(580, isAndroid ? 392 : 378, 150, 34, 'JOIN BLUE', () => sendChoice('change_team', 'blue'), controls.canChoose);
+    this.addMenuText(400, isAndroid ? 440 : 415, myTank?.ready ? 'ROLE LOCKED WHILE READY' : 'CHOOSE YOUR ROLE', 14, '#aaaaff', true);
     ROLE_ORDER.forEach((role, index) => {
       const x = 250 + index * 150;
       const teamColor = myTank?.team === 'blue' ? 0x4d8dff : 0xff4444;
-      this.addRoleCard(x, 467, role, myTank?.role === role, teamColor, () => sendChoice('select_role', role), controls.canChoose);
+      this.addRoleCard(x, isAndroid ? 492 : 467, role, myTank?.role === role, teamColor, () => sendChoice('select_role', role), controls.canChoose);
     });
 
     this.addButton(730, 30, 130, 34, 'LEAVE GAME', () => this.backToMainMenu());
-    this.addButton(265, 542, 190, 38, myTank?.ready ? 'Nicht bereit' : 'Bereit', () => {
+    this.addButton(265, isAndroid ? 584 : 542, 190, 38, myTank?.ready ? 'Nicht bereit' : 'Bereit', () => {
       if (getLobbyControls(state, this.room.sessionId).canReady && myTank) {
         this.lobbyError = '';
         this.room.send('set_ready', !myTank.ready);
       }
     }, controls.canReady);
     if (controls.isHost) {
-      this.addButton(535, 542, 190, 38, 'START GAME', () => {
+      this.addButton(535, isAndroid ? 584 : 542, 190, 38, 'START GAME', () => {
         if (getLobbyControls(state, this.room.sessionId).canStart) {
           this.lobbyError = '';
           this.room.send('start_game');
@@ -1083,14 +1190,14 @@ export class GameScene extends Phaser.Scene {
       }, controls.canStart);
     } else {
       const host = state.tanks.get(state.hostSessionId)?.name ?? 'Host';
-      const label = this.addMenuText(535, 542, `Host: ${host}`, 14, '#c8c8d8');
+      const label = this.addMenuText(535, isAndroid ? 584 : 542, `Host: ${host}`, 14, '#c8c8d8');
       this.fitMenuText(label, `Host: ${host}`, 230);
     }
     const message = this.lobbyError || (countdown ? 'All choices locked. Leaving cancels the countdown.'
       : state.countdownCancelReason === 'player_left' ? 'Countdown cancelled: a player left. The host must start again.'
       : canManageBots(state, this.room.sessionId) && state.tanks.size >= LOBBY_CAPACITY ? 'Lobby is full. Remove a participant to add a bot.'
       : controls.canStart ? 'Everyone is ready. The host can start the countdown.' : 'Waiting for every player, including the host, to be ready.');
-    const hint = this.addMenuText(400, 583, message, 13, this.lobbyError ? '#ffaaaa' : '#c8c8d8');
+    const hint = this.addMenuText(400, isAndroid ? 630 : 583, message, 13, this.lobbyError ? '#ffaaaa' : '#c8c8d8');
     this.fitMenuText(hint, message, 760);
     if (this.botDraft) this.showBotPopup(state, this.botDraft);
   }
@@ -1098,7 +1205,7 @@ export class GameScene extends Phaser.Scene {
   private scrollRoster(team: LobbyTeam, delta: number) {
     if (!this.room || this.botDraft) return;
     const count = [...this.room.state.tanks.values()].filter(tank => tank.team === team).length;
-    this.rosterOffsets[team] = Phaser.Math.Clamp(this.rosterOffsets[team] + delta, 0, Math.max(0, count - 3));
+    this.rosterOffsets[team] = Phaser.Math.Clamp(this.rosterOffsets[team] + delta, 0, Math.max(0, count - (isAndroid ? 1 : 3)));
     this.showWaitingLobby(this.room.state);
   }
 
@@ -1157,6 +1264,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private addButton(x: number, y: number, width: number, height: number, label: string, action: () => void, enabled = true, fontSize = 15, depth = 3001) {
+    if (isAndroid) {
+      width = Math.max(48, width);
+      height = Math.max(48, height);
+    }
     x = this.viewportX(x);
     y = this.viewportY(y);
     const button = this.add.rectangle(x, y, width, height, enabled ? 0x245c52 : 0x303b48).setDepth(depth).setScale(this.viewportScale());
@@ -1165,7 +1276,7 @@ export class GameScene extends Phaser.Scene {
       button.setInteractive({ useHandCursor: true });
       button.on('pointerover', () => button.setFillStyle(0x347d6c));
       button.on('pointerout', () => button.setFillStyle(0x245c52));
-      button.on('pointerdown', action);
+      this.bindControlAction(button, action);
     }
     this.menuElements.push(button, text);
     return button;
@@ -1187,7 +1298,7 @@ export class GameScene extends Phaser.Scene {
       card.setInteractive({ useHandCursor: true });
       card.on('pointerover', () => card.setFillStyle(teamColor, selected ? 0.85 : 0.45));
       card.on('pointerout', () => card.setFillStyle(teamColor, selected ? 0.85 : 0.25));
-      card.on('pointerdown', action);
+      this.bindControlAction(card, action);
     } else {
       card.setAlpha(0.5);
       icon.setAlpha(0.5);
@@ -1199,6 +1310,16 @@ export class GameScene extends Phaser.Scene {
 
   private resolveRoleVisual(role: unknown) {
     return ROLE_VISUALS[isRole(role) ? role : 'tank'];
+  }
+
+  private bindControlAction(control: Phaser.GameObjects.Rectangle, action: () => void) {
+    if (!isAndroid) {
+      control.on('pointerdown', action);
+      return;
+    }
+    control.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      if (this.isHudTouchTap(pointer, control)) action();
+    });
   }
 
   private createRoleShape(x: number, y: number, role: Role, size: number, color: number): RoleTank {
@@ -1219,10 +1340,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   private viewportY(designY: number) {
+    if (isAndroid) return designY;
     return this.scale.height / 2 + (designY - 300) * this.viewportScale();
   }
 
   private viewportScale() {
+    if (isAndroid) return 1;
     return Math.min(1, this.scale.width / 800, this.scale.height / 600);
   }
 
@@ -1231,7 +1354,7 @@ export class GameScene extends Phaser.Scene {
     if (this.isMatchActive()) {
       this.cameras.main.setZoom(clampZoom(this.cameras.main.zoom, this.scale));
     }
-    const scaleRatio = this.viewportScale() / Math.min(1, this.viewportWidth / 800, this.viewportHeight / 600);
+    const scaleRatio = isAndroid ? 1 : this.viewportScale() / Math.min(1, this.viewportWidth / 800, this.viewportHeight / 600);
     const deltaY = this.scale.height - this.viewportHeight;
     this.menuElements.forEach((element) => {
       if (element === this.menuBackground) {
@@ -1239,7 +1362,7 @@ export class GameScene extends Phaser.Scene {
       } else {
         element.setPosition(
           this.scale.width / 2 + (element.x - this.viewportWidth / 2) * scaleRatio,
-          this.scale.height / 2 + (element.y - this.viewportHeight / 2) * scaleRatio
+          isAndroid ? element.y : this.scale.height / 2 + (element.y - this.viewportHeight / 2) * scaleRatio
         ).setScale(element.scaleX * scaleRatio, element.scaleY * scaleRatio);
       }
     });
@@ -1247,6 +1370,9 @@ export class GameScene extends Phaser.Scene {
       this.scale.width / 2 + (this.arenaTitle.x - this.viewportWidth / 2) * scaleRatio,
       this.arenaTitle.y
     ).setScale(scaleRatio);
+    if (isAndroid && this.arenaTitle && this.room) {
+      this.fitMenuText(this.arenaTitle, this.room.state.lobbyName, Math.max(0, this.scale.width - 180));
+    }
     this.resizeAbilityHud(scaleRatio, deltaY);
     this.fog?.resize();
     this.refreshFog();
@@ -1902,13 +2028,19 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (this.fog?.contains(pointer)) return;
-    if (pointer.button !== 0 || !this.arenaStarted || !this.room || this.room.state.phase !== 'started') return;
-    if (pointer.y >= this.scale.height - GameScene.HUD_BAR_HEIGHT) return; // clicks on the HUD bar are not movement/attack commands
+    if (pointer.button !== 0 || !this.isMatchActive() || !this.room) return;
+    if (!isAndroid && pointer.y >= this.scale.height - GameScene.HUD_BAR_HEIGHT) return;
+    if (isAndroid && !this.room.connection?.isOpen) return;
     const myTank = this.room.state.tanks.get(this.room.sessionId) as any;
     if (!myTank || myTank.state === 'dead') return;
     pointer.updateWorldPoint?.(this.cameras.main);
     const worldX = pointer.worldX;
     const worldY = pointer.worldY;
+    if (isAndroid && (this.weaponSelection === 'mortar' || this.weaponSelection === 'barricade')) {
+      this.touchAim = { x: worldX, y: worldY };
+      this.refreshWeaponTargeting();
+      return;
+    }
     const hit = this.weaponSelection === 'mortar' || this.weaponSelection === 'barricade'
       ? null : this.hitTestClick(worldX, worldY, this.weaponSelection === 'rescue' || this.weaponSelection === 'shock');
     const action = resolveArenaClick(
@@ -2152,7 +2284,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Sends the request to spend one skill point on a specific role ability. */
   private upgradeAbility(abilityId: AbilityId) {
-    if (!this.arenaStarted || !this.room || this.room.state.phase !== 'started') return;
+    if (!this.isMatchActive() || !this.room || (isAndroid && !this.room.connection?.isOpen)) return;
     const myTank = this.room.state.tanks.get(this.room.sessionId) as any;
     if (!myTank || myTank.state === 'dead') return;
     if ((myTank.skillPoints ?? 0) < 1) return;
@@ -2163,6 +2295,17 @@ export class GameScene extends Phaser.Scene {
 
   /** Creates the progression panel and each independent role-ability control. */
   private createAbilityHud() {
+    if (isAndroid) {
+      this.androidHud = new AndroidAbilityHud({
+        activate: id => this.activateAbility(id),
+        upgrade: id => this.upgradeAbility(id),
+        cancel: () => this.cancelRocketTargetSelection(),
+        confirm: () => this.confirmTouchAim(),
+        leave: () => this.handleAndroidBack()
+      });
+      this.setAndroidLayout(true);
+      return;
+    }
     const gameWidth = this.scale.width;
     const gameHeight = this.scale.height;
     const uiScale = this.viewportScale();
@@ -2270,6 +2413,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private destroyAbilityHud() {
+    this.androidHud?.destroy();
+    this.androidHud = undefined;
     this.healEffectIcons.forEach((icon) => icon.destroy());
     this.healEffectIcons.clear();
     this.cancelRocketTargetSelection();
@@ -2400,7 +2545,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Targeted weapons select first; other learned abilities activate immediately. */
   private activateAbility(abilityId: AbilityId) {
-    if (!this.arenaStarted || !this.room || this.room.state.phase !== 'started') return;
+    if (!this.isMatchActive() || !this.room || (isAndroid && !this.room.connection?.isOpen)) return;
     const myTank = this.room.state.tanks.get(this.room.sessionId) as any;
     if (!myTank || myTank.state === 'dead') return;
     const ability = myTank.abilities?.get(abilityId);
@@ -2412,6 +2557,7 @@ export class GameScene extends Phaser.Scene {
           : abilityId === 'scout-shockshot' ? 'shock'
             : abilityId === 'healer-rescue-impulse' ? 'rescue' : 'rocket';
       this.weaponSelection = nextWeaponSelection(this.weaponSelection, selection);
+      this.touchAim = undefined;
       if (this.weaponSelection) this.refreshWeaponTargeting();
       else this.cancelRocketTargetSelection();
       return;
@@ -2422,9 +2568,39 @@ export class GameScene extends Phaser.Scene {
 
   private cancelRocketTargetSelection() {
     this.weaponSelection = null;
+    this.touchAim = undefined;
     this.rocketTargetHint?.setVisible(false);
     this.mortarPreview?.clear();
     applyWeaponCursor(this.game.canvas, null);
+  }
+
+  private canConfirmTouchAim() {
+    const tank = this.room?.state.tanks.get(this.room.sessionId);
+    if (!tank || tank.state === 'dead' || !this.touchAim || !this.isMatchActive()) return false;
+    const { x, y } = this.touchAim;
+    if (this.weaponSelection === 'mortar') {
+      return mortarPointRejection(tank, x, y, getAbilityDefinition('damagedealer-mortar').config.range ?? 0) === null;
+    }
+    if (this.weaponSelection === 'barricade') {
+      return barricadePointRejection(tank, x, y, getAbilityDefinition('tank-barricade').config.placementRange ?? 0) === null;
+    }
+    return false;
+  }
+
+  private confirmTouchAim() {
+    if (!this.canConfirmTouchAim() || !this.room?.connection?.isOpen) {
+      this.statusText.setText('Choose a valid ground point before confirming.').setColor('#ffbb88');
+      return;
+    }
+    const abilityId = this.weaponSelection === 'mortar' ? 'damagedealer-mortar' : 'tank-barricade';
+    const tank = this.room.state.tanks.get(this.room.sessionId);
+    const ability = tank?.abilities.get(abilityId);
+    if (!ability?.level || Date.now() < ability.cooldownEndsAt) {
+      this.statusText.setText('The selected ability is not ready.').setColor('#ffbb88');
+      return;
+    }
+    this.sendAbilityActivation({ abilityId, targetX: this.touchAim!.x, targetY: this.touchAim!.y });
+    this.cancelRocketTargetSelection();
   }
 
   private refreshWeaponTargeting() {
@@ -2434,7 +2610,7 @@ export class GameScene extends Phaser.Scene {
       this.cancelRocketTargetSelection();
       return;
     }
-    applyWeaponCursor(this.game.canvas, this.weaponSelection);
+    applyWeaponCursor(this.game.canvas, isAndroid ? null : this.weaponSelection);
     this.rocketTargetHint?.setVisible(true).setText(this.weaponSelection === 'mortar'
       ? 'Select Mortar ground point (Esc/right-click to cancel)'
       : this.weaponSelection === 'barricade'
@@ -2447,14 +2623,17 @@ export class GameScene extends Phaser.Scene {
     this.mortarPreview?.clear();
     if (this.weaponSelection !== 'mortar' && this.weaponSelection !== 'barricade') return;
     const pointer = this.input.activePointer;
-    const point = pointer.updateWorldPoint(this.cameras.main);
+    const point = isAndroid
+      ? this.touchAim && { worldX: this.touchAim.x, worldY: this.touchAim.y }
+      : pointer.updateWorldPoint(this.cameras.main);
     const barricadeSelection = this.weaponSelection === 'barricade';
     const config = getAbilityDefinition(barricadeSelection ? 'tank-barricade' : 'damagedealer-mortar').config;
     const range = barricadeSelection ? config.placementRange ?? 0 : config.range ?? 0;
     const preview = this.mortarPreview ?? this.add.graphics().setDepth(950);
     this.mortarPreview = preview;
     preview.lineStyle(2, barricadeSelection ? 0x9ca9ad : 0xffdd88, 0.5).strokeCircle(tank.x, tank.y, range);
-    if (!this.input.manager.isOver || this.fog?.contains(pointer) || pointer.y >= this.scale.height - GameScene.HUD_BAR_HEIGHT) return;
+    if (!point || (!isAndroid && (!this.input.manager.isOver || this.fog?.contains(pointer)
+      || pointer.y >= this.scale.height - GameScene.HUD_BAR_HEIGHT))) return;
     if (barricadeSelection) {
       const valid = barricadePointRejection(tank, point.worldX, point.worldY, range) === null;
       const placement = barricadePlacementAt({ x: point.worldX, y: point.worldY });
@@ -2477,6 +2656,14 @@ export class GameScene extends Phaser.Scene {
 
   /** Redraws each role ability's independent level, cooldown, and activation state. */
   private refreshAbilityHud() {
+    if (isAndroid) {
+      if (this.myAbilityState) {
+        const alive = this.isMatchActive() && this.room?.state.tanks.get(this.room.sessionId)?.state !== 'dead'
+          && this.room?.connection?.isOpen;
+        this.androidHud?.update(this.myAbilityState, this.weaponSelection, this.canConfirmTouchAim(), !!alive);
+      }
+      return;
+    }
     if (!this.abilityHud || !this.myAbilityState) return;
     const { role, level, xp, skillPoints, abilities } = this.myAbilityState;
     const roleAbilityIds = ROLE_ABILITY_IDS[role as Role];
