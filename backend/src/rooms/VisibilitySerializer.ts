@@ -119,6 +119,7 @@ export function updateClientView(view: GameState, source: GameState, sessionId: 
     (destination, minion) => {
       copyCombat(destination, minion);
       destination.speed = minion.speed;
+      destination.level = minion.level;
       destination.targetId = visibleReference(minion.targetId);
     });
   const copyStructure = (destination: Base | Tower, structure: Base | Tower) => {
@@ -128,7 +129,10 @@ export function updateClientView(view: GameState, source: GameState, sessionId: 
     destination.shotAngle = structure.shotAngle;
   };
   syncMap(view.bases, source.bases, () => new Base(),
-    (_base, id) => visibleIds.has(id), copyStructure);
+    (_base, id) => visibleIds.has(id), (destination, base) => {
+      copyStructure(destination, base);
+      destination.protection = base.protection;
+    });
   syncMap(view.towers, source.towers, () => new Tower(),
     (_tower, id) => visibleIds.has(id), copyStructure);
   syncMap(view.projectiles, source.projectiles, () => new Projectile(),

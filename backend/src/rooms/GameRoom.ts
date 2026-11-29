@@ -1,6 +1,6 @@
 import { Room, Client } from "colyseus";
 import { Base, Barricade, barricadeOverlapsCircle, barricadePlacementAt, barricadePointRejection, barricadesOverlap, computeAbilityConfigForLevel, GameState, getLaneWaypoints, isAbilityId, MatchPlayerStats, Minion, ProtectionDome, Projectile, Tank, Tower } from "shared";
-import { isRole, resolveRoleStats } from "shared";
+import { baseProtectionForTowers, isRole, minionLevelForDestroyedTowers, minionLevelMultiplier, resolveRoleStats } from "shared";
 import { BLUE_BASE_POSITION, RED_BASE_POSITION, WORLD_WIDTH, WORLD_HEIGHT, TeamVision, getVisionEntities, INVALID_TARGET_MESSAGE, TOWER_COLLISION_RADIUS } from "shared";
 import { lobbyRegistry } from "../lobbies/LobbyRegistry.js";
 import { canChangeRole, canChangeTeam, canJoinRoom, canManageLobby, canUseGameplayActions, normalizePlayerName, resolveHostAfterLeave, selectBalancedTeam } from "./lobbyControls.js";
@@ -884,6 +884,7 @@ export class GameRoom extends Room<GameState> {
         reduction = Math.max(reduction, dome.damageReduction);
       });
     }
+    if (entity instanceof Base) reduction = this.baseProtection(entity.team);
     effectiveDamage = applyDamageReduction(damage, reduction);
     const hpBefore = entity.hp;
     entity.hp = computeDamagedHp(entity.hp, effectiveDamage);
@@ -904,6 +905,7 @@ export class GameRoom extends Room<GameState> {
       distributeKillXp(victimPos, false, this.state.tanks.values());
     } else if (entity instanceof Tower) {
       entity.targetId = "";
+      this.syncBaseProtection();
     } else if (entity instanceof Barricade) {
       this.state.barricades.delete(entity.id);
     } else if (entity instanceof Base) {
@@ -913,6 +915,22 @@ export class GameRoom extends Room<GameState> {
         this.clearMovementState();
       }
     }
+  }
+
+  private baseProtection(team: string) {
+    let living = 0;
+    this.state.towers.forEach((tower) => { if (tower.team === team && !hasDied(tower.hp)) living++; });
+    return baseProtectionForTowers(living);
+  }
+
+  private syncBaseProtection() {
+    this.state.bases.forEach((base) => { base.protection = this.baseProtection(base.team); });
+  }
+
+  private minionLevel(team: string) {
+    let destroyed = 0;
+    this.state.towers.forEach((tower) => { if (tower.team !== team && hasDied(tower.hp)) destroyed++; });
+    return minionLevelForDestroyedTowers(destroyed);
   }
 
   private killTank(tank: Tank) {
@@ -1028,6 +1046,7 @@ export class GameRoom extends Room<GameState> {
       tower.radius = TOWER_COLLISION_RADIUS;
       this.state.towers.set(tower.id, tower);
     }
+    this.syncBaseProtection();
   }
 
   private spawnWave() {
@@ -1051,6 +1070,11 @@ export class GameRoom extends Room<GameState> {
         const minion = new Minion();
         minion.id = `${base.team}-minion-${this.nextMinionId++}`;
         minion.team = base.team;
+        minion.level = this.minionLevel(base.team);
+        const multiplier = minionLevelMultiplier(minion.level);
+        minion.maxHp = Math.round(minion.maxHp * multiplier);
+        minion.hp = minion.maxHp;
+        minion.fireDamage = Math.round(minion.fireDamage * multiplier);
         const path = base.team === "blue" ? lanePath : [...lanePath].reverse();
         const [start, firstWaypoint, ...restOfPath] = path;
         minion.x = start.x;

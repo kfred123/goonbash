@@ -61,6 +61,7 @@ export class GameScene extends Phaser.Scene {
   private tankNameTexts: Map<string, Phaser.GameObjects.Text> = new Map();
   private respawnCountdown?: Phaser.GameObjects.Text;
   private minionSprites: Map<string, MinionBeetle> = new Map();
+  private baseProtectionLabels: Map<string, Phaser.GameObjects.Text> = new Map();
   private baseSprites: Map<string, { fort: Phaser.GameObjects.Container; cannon: Phaser.GameObjects.Container }> = new Map();
   private baseMuzzleFlashes: Map<string, Phaser.GameObjects.Arc> = new Map();
   private baseShotCounts: Map<string, number> = new Map();
@@ -844,6 +845,8 @@ export class GameScene extends Phaser.Scene {
     this.minionSprites.clear();
     this.baseSprites.forEach(({ fort }) => fort.destroy());
     this.baseSprites.clear();
+    this.baseProtectionLabels.forEach((label) => label.destroy());
+    this.baseProtectionLabels.clear();
     this.baseMuzzleFlashes.forEach((flash) => {
       this.tweens.killTweensOf(flash);
       flash.destroy();
@@ -1434,7 +1437,8 @@ export class GameScene extends Phaser.Scene {
     const y = minion.y ?? 0;
     const sprite = this.minionSprites.get(id) ?? createMinionBeetle(
       this, x, y, minion.team === 'blue' ? 0x4d8dff : 0xff4444,
-      getVehicleHeading({ x, y }, { x: minion.waypointX, y: minion.waypointY }, 0)
+      getVehicleHeading({ x, y }, { x: minion.waypointX, y: minion.waypointY }, 0),
+      minion.level ?? 0
     );
     sprite.setDestination(x, y);
     this.minionSprites.set(id, sprite);
@@ -1452,6 +1456,7 @@ export class GameScene extends Phaser.Scene {
     sprite.cannon.rotation = getBaseCannonRotation(base.team, base, target);
     this.baseSprites.set(id, sprite);
     this.updateHealthBar(id, x, y - GameScene.BASE_HEALTH_OFFSET, base.hp, base.maxHp, true);
+    this.updateBaseProtection(id, x, y - GameScene.BASE_HEALTH_OFFSET - 12, base.protection ?? 0, this.canPresent(base));
     const shot = getBaseCannonShotFeedback(base, this.baseShotCounts.get(id));
     this.baseShotCounts.set(id, base.shotCount);
     if (shot && this.visibleEntities.has(id) && this.canPresent(base)) {
@@ -1459,6 +1464,17 @@ export class GameScene extends Phaser.Scene {
       this.showBaseMuzzleFlash(id, shot.muzzle);
     }
     this.setEntityVisibility(id, this.canPresent(base));
+  }
+
+  private updateBaseProtection(id: string, x: number, y: number, protection: number, visible: boolean) {
+    let label = this.baseProtectionLabels.get(id);
+    if (!label) {
+      label = this.add.text(x, y, '', { fontSize: '12px', color: '#9fd8ff', stroke: '#0a1a2a', strokeThickness: 3 })
+        .setOrigin(0.5).setDepth(4);
+      this.baseProtectionLabels.set(id, label);
+    }
+    label.setPosition(x, y).setText(`Shield ${Math.round(protection * 100)}%`)
+      .setVisible(visible && protection > 0);
   }
 
   private showBaseMuzzleFlash(id: string, muzzle: { x: number; y: number }) {
@@ -1486,6 +1502,8 @@ export class GameScene extends Phaser.Scene {
     this.removeTargetFeedback(id);
     this.baseSprites.get(id)?.fort.destroy();
     this.baseSprites.delete(id);
+    this.baseProtectionLabels.get(id)?.destroy();
+    this.baseProtectionLabels.delete(id);
     this.baseShotCounts.delete(id);
     const flash = this.baseMuzzleFlashes.get(id);
     if (flash) {
