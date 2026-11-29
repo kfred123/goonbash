@@ -38,6 +38,12 @@ interface PendingMinion {
 }
 
 const PROJECTILE_HIT_RADIUS = 12;
+/** Each additional block of this many minions in a team lane adds one wave to that lane's spawn interval. */
+export const MINION_SLOWDOWN_STEP = 3;
+/** Hard cap on active plus pending minions per team lane; the lane pauses at this count. */
+export const MAX_MINIONS_PER_TEAM_LANE = 8;
+/** Maximum spawns per team lane that may wait for a clear activation position. */
+export const MAX_PENDING_MINIONS_PER_TEAM_LANE = 2;
 const PROJECTILE_MAX_LIFETIME_MS = 3000;
 
 // World is 3x the original 800x600 arena so the camera only shows part of the map at once.
@@ -59,6 +65,10 @@ export class GameRoom extends Room<GameState> {
   private minionPaths = new Map<string, Array<{ x: number; y: number }>>();
   private minionDetours = new Map<string, MinionDetour>();
   private pendingMinions = new Map<string, PendingMinion>();
+  /** Server-only team-lane key ("<team>:<laneIndex>") of every active or pending minion. */
+  private minionLanes = new Map<string, string>();
+  /** Waves each team lane has sat out since it last spawned. */
+  private laneWavesSinceSpawn = new Map<string, number>();
   private deferredTanks = new Set<string>();
   private nextMinionId = 0;
   private nextProtectionDomeId = 0;
@@ -890,6 +900,7 @@ export class GameRoom extends Room<GameState> {
       this.state.minions.delete(entity.id);
       this.minionPaths.delete(entity.id);
       this.minionDetours.delete(entity.id);
+      this.minionLanes.delete(entity.id);
       distributeKillXp(victimPos, false, this.state.tanks.values());
     } else if (entity instanceof Tower) {
       entity.targetId = "";
@@ -1024,33 +1035,55 @@ export class GameRoom extends Room<GameState> {
     const redBase = this.state.bases.get("red-base");
     if (!blueBase || !redBase) return;
     const lanePaths = getLaneWaypoints(blueBase, redBase);
+    const { total, pending } = this.countMinionsPerLane();
     for (const base of [blueBase, redBase]) {
-      for (const lanePath of lanePaths) {
+      lanePaths.forEach((lanePath, laneIndex) => {
+        const laneKey = `${base.team}:${laneIndex}`;
+        const count = total.get(laneKey) ?? 0;
+        const wavesSinceSpawn = this.laneWavesSinceSpawn.get(laneKey) ?? 0;
+        const interval = 1 + Math.floor(count / MINION_SLOWDOWN_STEP);
+        if (count >= MAX_MINIONS_PER_TEAM_LANE || (pending.get(laneKey) ?? 0) >= MAX_PENDING_MINIONS_PER_TEAM_LANE
+          || wavesSinceSpawn + 1 < interval) {
+          this.laneWavesSinceSpawn.set(laneKey, wavesSinceSpawn + 1);
+          return;
+        }
+        this.laneWavesSinceSpawn.set(laneKey, 0);
         const minion = new Minion();
         minion.id = `${base.team}-minion-${this.nextMinionId++}`;
         minion.team = base.team;
-        minion.x = base.x;
-        minion.y = base.y;
         const path = base.team === "blue" ? lanePath : [...lanePath].reverse();
         const [start, firstWaypoint, ...restOfPath] = path;
         minion.x = start.x;
         minion.y = start.y;
         minion.waypointX = firstWaypoint.x;
         minion.waypointY = firstWaypoint.y;
+        this.minionLanes.set(minion.id, laneKey);
         this.pendingMinions.set(minion.id, { minion, base, path: restOfPath, logged: false });
-      }
+      });
     }
     this.resolvePendingMinions();
   }
 
-  private resolvePendingMinions() {
-    // Rotate failed entries to the back so a saturated spawn area cannot starve others.
-    const candidates: Array<[string, PendingMinion]> = [];
-    for (const entry of this.pendingMinions) {
-      candidates.push(entry);
-      if (candidates.length === 12) break;
+  /** Counts active plus pending minions per team lane, dropping entries for minions that no longer exist. */
+  private countMinionsPerLane() {
+    const total = new Map<string, number>();
+    const pending = new Map<string, number>();
+    for (const [id, laneKey] of this.minionLanes) {
+      const isPending = this.pendingMinions.has(id);
+      if (!isPending && !this.state.minions.has(id)) {
+        this.minionLanes.delete(id);
+        continue;
+      }
+      total.set(laneKey, (total.get(laneKey) ?? 0) + 1);
+      if (isPending) pending.set(laneKey, (pending.get(laneKey) ?? 0) + 1);
     }
-    for (const [id, pending] of candidates) {
+    return { total, pending };
+  }
+
+  private resolvePendingMinions() {
+    // The queue is bounded per team lane, so every entry is retried each tick; failed
+    // entries rotate to the back to keep ordering stable without starving others.
+    for (const [id, pending] of [...this.pendingMinions]) {
       const { minion, base, path } = pending;
       const position = findLaneSpawn(base, { x: minion.waypointX, y: minion.waypointY }, minion.radius,
         movementBlockers(minion, this.state), WORLD_BOUNDS);
@@ -1071,6 +1104,8 @@ export class GameRoom extends Room<GameState> {
 
   private clearMovementState() {
     this.pendingMinions.clear();
+    this.minionLanes.clear();
+    this.laneWavesSinceSpawn.clear();
     this.deferredTanks.clear();
     this.minionDetours.clear();
     this.minionPaths.clear();

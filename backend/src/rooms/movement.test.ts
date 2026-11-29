@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { test, type TestContext } from "node:test";
 import type { Client } from "colyseus";
 import { Base, Barricade, BLUE_BASE_POSITION, GameState, Minion, RED_BASE_POSITION, Tank, Tower } from "shared";
-import { GameRoom } from "./GameRoom.js";
+import { GameRoom, MAX_MINIONS_PER_TEAM_LANE, MAX_PENDING_MINIONS_PER_TEAM_LANE } from "./GameRoom.js";
 import { COLLISION_TOLERANCE, isClearPosition, movementBlockers, type CollisionBody } from "./collision.js";
 import { moveMinion, type MinionDetour } from "./minionMovement.js";
 import { lobbyRegistry } from "../lobbies/LobbyRegistry.js";
@@ -478,9 +478,161 @@ test("multiple waves remain separate with deterministic results for either inser
       assertSeparated(room);
     }
     assert.equal(room["pendingMinions"].size, 0);
-    assert.equal(room.state.minions.size, 30);
+    // Five waves without losses: the fourth wave is skipped by the adaptive interval (3+ minions per lane).
+    assert.equal(room.state.minions.size, 24);
     return [...room.state.minions.values()].sort((a, b) => a.id.localeCompare(b.id))
       .map(unit => ({ id: unit.id, x: unit.x, y: unit.y, waypointX: unit.waypointX, waypointY: unit.waypointY }));
   }
   assert.deepEqual(simulate(false), simulate(true));
+});
+
+/** Moves active minions to distinct spots in mid-map so they never block the next wave's spawn area. */
+function parkMinions(room: GameRoom) {
+  [...room.state.minions.values()].forEach((unit, index) => {
+    unit.x = 700 + (index % 20) * 40;
+    unit.y = 500 + Math.floor(index / 20) * 40;
+  });
+}
+
+function laneCounts(room: GameRoom) {
+  const counts = new Map<string, number>();
+  for (const laneKey of room["minionLanes"].values()) counts.set(laneKey, (counts.get(laneKey) ?? 0) + 1);
+  return counts;
+}
+
+test("adaptive spawn interval slows crowded lanes and pauses them at the cap", (t) => {
+  const { room } = setup(t);
+  const spawnWaves = new Map<string, number[]>();
+  for (let wave = 1; wave <= 30; wave++) {
+    const before = laneCounts(room);
+    room["spawnWave"]();
+    assert.equal(room["pendingMinions"].size, 0);
+    for (const [laneKey, count] of laneCounts(room)) {
+      if (count > (before.get(laneKey) ?? 0)) spawnWaves.set(laneKey, [...(spawnWaves.get(laneKey) ?? []), wave]);
+    }
+    parkMinions(room);
+  }
+  assert.equal(spawnWaves.size, 6);
+  for (const waves of spawnWaves.values()) assert.deepEqual(waves, [1, 2, 3, 5, 7, 9, 12, 15]);
+  assert.equal(room.state.minions.size, 6 * MAX_MINIONS_PER_TEAM_LANE);
+  for (const count of laneCounts(room).values()) assert.equal(count, MAX_MINIONS_PER_TEAM_LANE);
+});
+
+test("a lane at its combined active and pending cap skips a wave without allocating an ID", (t) => {
+  const { room } = setup(t);
+  t.mock.method(console, "warn", () => {});
+  const laneKeys = ["blue:0", "blue:1", "blue:2", "red:0", "red:1", "red:2"];
+  for (const [laneIndex, laneKey] of laneKeys.entries()) {
+    const activeCount = laneKey === "blue:0" ? MAX_MINIONS_PER_TEAM_LANE - 1 : MAX_MINIONS_PER_TEAM_LANE;
+    for (let index = 0; index < activeCount; index++) {
+      const minion = Object.assign(new Minion(), {
+        id: `existing-${laneIndex}-${index}`,
+        team: laneKey.split(":")[0],
+        x: 700 + index * 30,
+        y: 500 + laneIndex * 50,
+      });
+      room.state.minions.set(minion.id, minion);
+      room["minionLanes"].set(minion.id, laneKey);
+    }
+  }
+  const blueBase = room.state.bases.get("blue-base")!;
+  room.state.towers.set("blue-base-wall", Object.assign(new Tower(), {
+    id: "blue-base-wall", team: "blue", x: blueBase.x, y: blueBase.y, radius: 250,
+  }));
+  room["laneWavesSinceSpawn"].set("blue:0", 2);
+
+  room["spawnWave"]();
+
+  assert.equal(laneCounts(room).get("blue:0"), MAX_MINIONS_PER_TEAM_LANE);
+  assert.equal(room.state.minions.size, 47);
+  assert.equal(room["pendingMinions"].size, 1);
+  assert.equal(room["nextMinionId"], 1);
+  const laneMinionIds = [...room["minionLanes"]].filter(([, laneKey]) => laneKey === "blue:0").map(([id]) => id);
+  assert.equal(laneMinionIds.filter(id => room.state.minions.has(id)).length, MAX_MINIONS_PER_TEAM_LANE - 1);
+  const pendingId = laneMinionIds.find(id => room["pendingMinions"].has(id));
+
+  room["spawnWave"]();
+
+  assert.equal(laneCounts(room).get("blue:0"), MAX_MINIONS_PER_TEAM_LANE);
+  assert.equal(room["pendingMinions"].size, 1);
+  assert.equal(room["pendingMinions"].has(pendingId!), true);
+  assert.equal(room["nextMinionId"], 1);
+});
+
+test("killed minions free lane capacity and restore the normal wave rhythm", (t) => {
+  const { room } = setup(t);
+  for (let wave = 0; wave < 20; wave++) {
+    room["spawnWave"]();
+    parkMinions(room);
+  }
+  assert.equal(laneCounts(room).get("blue:0"), MAX_MINIONS_PER_TEAM_LANE);
+  const laneMinions = [...room["minionLanes"]].filter(([, laneKey]) => laneKey === "blue:0").map(([id]) => id);
+  for (const id of laneMinions.slice(0, 7)) {
+    const unit = room.state.minions.get(id)!;
+    room["applyDamage"](unit, unit.hp, "");
+  }
+  assert.equal(laneCounts(room).get("blue:0"), 1);
+  room["spawnWave"]();
+  assert.equal(laneCounts(room).get("blue:0"), 2);
+  parkMinions(room);
+  room["spawnWave"]();
+  assert.equal(laneCounts(room).get("blue:0"), 3);
+  assert.equal(laneCounts(room).get("red:0"), MAX_MINIONS_PER_TEAM_LANE);
+});
+
+test("a blocked lane does not delay activation in a clear lane", (t) => {
+  const { room } = setup(t);
+  room["spawnWave"]();
+  const blueLaneZero = [...room["minionLanes"]].find(([, laneKey]) => laneKey === "blue:0")![0];
+  const blocked = room.state.minions.get(blueLaneZero)!;
+  for (const unit of room.state.minions.values()) {
+    if (unit !== blocked) room.state.minions.delete(unit.id);
+  }
+  // Leave one minion parked at its lane spawn point and wall off the rest of blue's spawn area for that lane.
+  const blueBase = room.state.bases.get("blue-base")!;
+  room.state.towers.set("wall", Object.assign(new Tower(), {
+    id: "wall", x: (blueBase.x + blocked.x) / 2, y: (blueBase.y + blocked.y) / 2, radius: 160,
+  }));
+  t.mock.method(console, "warn", () => {});
+  room["spawnWave"]();
+  const pendingLanes = [...room["pendingMinions"].keys()].map(id => room["minionLanes"].get(id));
+  assert.ok(pendingLanes.length > 0 && pendingLanes.length < 6);
+  assert.ok(pendingLanes.every(laneKey => laneKey?.startsWith("blue:")));
+  for (const laneKey of ["red:0", "red:1", "red:2"]) {
+    const ids = [...room["minionLanes"]].filter(([, key]) => key === laneKey).map(([id]) => id);
+    assert.equal(ids.length, 1);
+    assert.ok(room.state.minions.has(ids[0]));
+  }
+});
+
+test("sustained blocked spawns keep the pending queue bounded and recover once space clears", (t) => {
+  const { room } = setup(t);
+  t.mock.method(console, "warn", () => {});
+  for (const base of room.state.bases.values()) {
+    // Friendly, untargetable walls so lane towers do not shoot them down during the long run.
+    room.state.towers.set(`${base.id}-wall`, Object.assign(new Tower(), { id: `${base.id}-wall`, team: base.team, x: base.x, y: base.y, radius: 250 }));
+  }
+  const pendingLimit = MAX_PENDING_MINIONS_PER_TEAM_LANE * 6;
+  room["spawnTimer"] = 0;
+  for (let tick = 0; tick < 60 * 30; tick++) {
+    room.update(1000 / 30 * 10);
+    assert.ok(room["pendingMinions"].size <= pendingLimit, `pending ${room["pendingMinions"].size}`);
+    assert.equal(room.state.minions.size, 0);
+  }
+  assert.equal(room["pendingMinions"].size, pendingLimit);
+  room.state.towers.delete("blue-base-wall");
+  room.state.towers.delete("red-base-wall");
+  room.update(1);
+  assert.equal(room["pendingMinions"].size, 0);
+  assert.equal(room.state.minions.size, pendingLimit);
+  assertSeparated(room);
+  for (const count of laneCounts(room).values()) assert.equal(count, MAX_PENDING_MINIONS_PER_TEAM_LANE);
+  for (let wave = 0; wave < 40; wave++) {
+    parkMinions(room);
+    room["spawnWave"]();
+    assertSeparated(room);
+  }
+  parkMinions(room);
+  for (const count of laneCounts(room).values()) assert.ok(count <= MAX_MINIONS_PER_TEAM_LANE);
+  assert.ok(room.state.minions.size + room["pendingMinions"].size <= 6 * MAX_MINIONS_PER_TEAM_LANE);
 });
