@@ -162,20 +162,20 @@ The backend SHALL maintain final per-player kills, level, and damage-dealt stati
 - **THEN** the final statistics identify each match participant's team and include their kills, final progression level, and damage dealt
 
 ### Requirement: Adaptive Minion Spawn Interval
-The backend SHALL lengthen each team lane's spawn interval as that team lane's minion count grows, counting active minions and pending spawns. Waves SHALL keep their fixed cadence, and a team lane SHALL spawn on a wave only when enough waves have passed since its last spawn for its current count. A team lane with few minions SHALL spawn on every wave.
+The backend SHALL lengthen each team lane's spawn interval as that team lane's minion count grows, counting active minions and pending spawns. Waves SHALL keep their fixed cadence, and a team lane SHALL spawn on a wave only when enough waves have passed since its last spawn for its current count. A team lane with few minions SHALL spawn on every wave when it has available population and pending-spawn capacity.
 
 #### Scenario: Lane with few minions
-- **WHEN** a wave fires and a team lane has fewer minions than the first slowdown threshold
+- **WHEN** a wave fires and a team lane has fewer minions than the first slowdown threshold, with available population and pending-spawn capacity
 - **THEN** that team lane receives a minion in this wave
 
 #### Scenario: Crowded lane slows down
 - **WHEN** a team lane's minion count has reached a slowdown threshold
 - **THEN** that team lane skips waves until the required number of waves has passed since its last spawn
-- **AND** other team lanes below the threshold still spawn on every wave
+- **AND** other team lanes below the threshold with available population and pending-spawn capacity still spawn on every wave
 
 #### Scenario: Lane recovers its rhythm
 - **WHEN** minions in a slowed team lane die and its count drops below the slowdown threshold
-- **THEN** that team lane spawns on every wave again
+- **THEN** that team lane spawns on every wave again when it has available population and pending-spawn capacity
 
 ### Requirement: Bound Minion Population
 The backend SHALL cap each team's minions per lane, counting active minions and pending spawns together. When a team lane is at its cap, it SHALL pause spawning until its count drops. A minion that dies or never activates because the match ended SHALL NOT count toward the cap.

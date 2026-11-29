@@ -518,6 +518,47 @@ test("adaptive spawn interval slows crowded lanes and pauses them at the cap", (
   for (const count of laneCounts(room).values()) assert.equal(count, MAX_MINIONS_PER_TEAM_LANE);
 });
 
+test("a lane at its combined active and pending cap skips a wave without allocating an ID", (t) => {
+  const { room } = setup(t);
+  t.mock.method(console, "warn", () => {});
+  const laneKeys = ["blue:0", "blue:1", "blue:2", "red:0", "red:1", "red:2"];
+  for (const [laneIndex, laneKey] of laneKeys.entries()) {
+    const activeCount = laneKey === "blue:0" ? MAX_MINIONS_PER_TEAM_LANE - 1 : MAX_MINIONS_PER_TEAM_LANE;
+    for (let index = 0; index < activeCount; index++) {
+      const minion = Object.assign(new Minion(), {
+        id: `existing-${laneIndex}-${index}`,
+        team: laneKey.split(":")[0],
+        x: 700 + index * 30,
+        y: 500 + laneIndex * 50,
+      });
+      room.state.minions.set(minion.id, minion);
+      room["minionLanes"].set(minion.id, laneKey);
+    }
+  }
+  const blueBase = room.state.bases.get("blue-base")!;
+  room.state.towers.set("blue-base-wall", Object.assign(new Tower(), {
+    id: "blue-base-wall", team: "blue", x: blueBase.x, y: blueBase.y, radius: 250,
+  }));
+  room["laneWavesSinceSpawn"].set("blue:0", 2);
+
+  room["spawnWave"]();
+
+  assert.equal(laneCounts(room).get("blue:0"), MAX_MINIONS_PER_TEAM_LANE);
+  assert.equal(room.state.minions.size, 47);
+  assert.equal(room["pendingMinions"].size, 1);
+  assert.equal(room["nextMinionId"], 1);
+  const laneMinionIds = [...room["minionLanes"]].filter(([, laneKey]) => laneKey === "blue:0").map(([id]) => id);
+  assert.equal(laneMinionIds.filter(id => room.state.minions.has(id)).length, MAX_MINIONS_PER_TEAM_LANE - 1);
+  const pendingId = laneMinionIds.find(id => room["pendingMinions"].has(id));
+
+  room["spawnWave"]();
+
+  assert.equal(laneCounts(room).get("blue:0"), MAX_MINIONS_PER_TEAM_LANE);
+  assert.equal(room["pendingMinions"].size, 1);
+  assert.equal(room["pendingMinions"].has(pendingId!), true);
+  assert.equal(room["nextMinionId"], 1);
+});
+
 test("killed minions free lane capacity and restore the normal wave rhythm", (t) => {
   const { room } = setup(t);
   for (let wave = 0; wave < 20; wave++) {
