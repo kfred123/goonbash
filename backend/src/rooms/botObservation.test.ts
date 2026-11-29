@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Base, GameState, ROLE_ABILITY_IDS, Tank, type AbilityActivationRequest, type Role } from "shared";
+import { ARENA_LANES, Base, GameState, ROLE_ABILITY_IDS, Tank, type AbilityActivationRequest, type Role } from "shared";
 import { observeBot } from "./botObservation.js";
 import { decideBot } from "./botPolicy.js";
 
@@ -66,7 +66,7 @@ test("healer ignores damaged structures when deciding whether Heal Aura can help
   assert.equal(decideBot(observeBot(state, bot), 1000).ability, undefined);
 });
 
-test("a bot routes around the visible allied base on its path to the enemy objective", () => {
+test("a bot rejoins the nearest lane after routing around the visible allied base", () => {
   const state = new GameState();
   const bot = Object.assign(new Tank(), {
     id: "bot", team: "blue", x: 120, y: 900, controllerType: "bot", botDifficulty: "easy"
@@ -78,7 +78,7 @@ test("a bot routes around the visible allied base on its path to the enemy objec
   const first = decideBot(observeBot(state, bot), 0).command;
   assert.ok("x" in first && first.x === bot.x && first.y !== bot.y);
   Object.assign(bot, first);
-  assert.deepEqual(decideBot(observeBot(state, bot), 0).command, { x: 2160, y: 900 });
+  assert.deepEqual(decideBot(observeBot(state, bot), 0).command, ARENA_LANES[0][1]);
 });
 
 test("difficulty changes target priorities without changing observation or stats", () => {

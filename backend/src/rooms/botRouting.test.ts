@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ARENA_LANES, Base, GameState, Tank } from "shared";
+import { observeBot, type BotEntity } from "./botObservation.js";
+import { decideBot } from "./botPolicy.js";
+
+function observation(team: "blue" | "red", x: number, y: number) {
+  const state = new GameState();
+  const bot = Object.assign(new Tank(), {
+    id: "bot", team, x, y, controllerType: "bot", botDifficulty: "easy"
+  });
+  state.tanks.set(bot.id, bot);
+  return observeBot(state, bot);
+}
+
+function entity(id: string, kind: BotEntity["kind"], x: number, y: number): BotEntity {
+  return { id, kind, x, y, hp: 100, maxHp: 100, fireRange: 187.5 };
+}
+
+test("bots follow the nearest lane in both directions and advance at turns", () => {
+  for (const team of ["blue", "red"] as const) {
+    for (const lane of [ARENA_LANES[0], ARENA_LANES[2]]) {
+      const path = team === "blue" ? lane : [...lane].reverse();
+      const bot = observation(team, (path[0].x + path[1].x) / 2, (path[0].y + path[1].y) / 2);
+      assert.deepEqual(decideBot(bot, 0).command, path[1]);
+      Object.assign(bot.self, path[1]);
+      assert.deepEqual(decideBot(bot, 0).command, path[2]);
+      Object.assign(bot.self, path[2]);
+      assert.deepEqual(decideBot(bot, 0).command, path[3]);
+    }
+    const middle = team === "blue" ? ARENA_LANES[1] : [...ARENA_LANES[1]].reverse();
+    const bot = observation(team, 1200, 900);
+    assert.deepEqual(decideBot(bot, 0).command, middle[1]);
+  }
+});
+
+test("bots rejoin a lane and do not cut across it for distant visible objectives", () => {
+  const lane = ARENA_LANES[0];
+  const bot = observation("blue", 1200, lane[1].y + 100);
+  bot.enemies.push(entity("enemy-base", "base", lane[3].x, lane[3].y));
+  assert.deepEqual(decideBot(bot, 0).command, { x: 1200, y: lane[1].y });
+  bot.self.y = lane[1].y;
+  assert.deepEqual(decideBot(bot, 0).command, lane[2]);
+  bot.enemies[0] = entity("nearby", "tank", 1250, lane[1].y);
+  assert.deepEqual(decideBot(bot, 0).command, { targetId: "nearby" });
+});
+
+test("bots stay on outer lanes near their base when the base does not block the route", () => {
+  const lane = ARENA_LANES[0];
+  const bot = observation("blue", 300, 800);
+  bot.allies.push(entity("base", "base", 240, 900));
+  assert.deepEqual(decideBot(bot, 0).command, lane[1]);
+});
+
+test("bots leave an outer lane to escape when their base blocks the route", () => {
+  const bot = observation("blue", 160, 900);
+  bot.allies.push(entity("base", "base", 240, 900));
+  assert.notDeepEqual(decideBot(bot, 0).command, ARENA_LANES[0][1]);
+});
+
+test("bots pass allied tanks occupying an outer-lane turn", () => {
+  const lane = ARENA_LANES[0];
+  const bot = observation("blue", lane[1].x - 50, lane[1].y);
+  bot.allies.push(entity("blocker", "tank", lane[1].x, lane[1].y));
+  assert.notDeepEqual(decideBot(bot, 0).command, lane[1]);
+  assert.notDeepEqual(decideBot(bot, 0).command, { targetId: "blocker" });
+});
+
+test("visible threats to the base and towers take priority over unrelated enemies", () => {
+  for (const team of ["blue", "red"] as const) {
+    for (const difficulty of ["easy", "medium", "hard"] as const) {
+      const bot = observation(team, 1200, 900);
+      bot.self.difficulty = difficulty;
+      const baseX = team === "blue" ? 240 : 2160;
+      bot.allies.push(entity("base", "base", baseX, 900), entity("tower", "tower", 1200, 400));
+      bot.enemies.push(entity("nearby", "tank", 1250, 900),
+        entity("tower-threat", "minion", 1200, 450), entity("base-threat", "tank", baseX, 1000));
+      assert.deepEqual(decideBot(bot, 0).command, { targetId: "base-threat" });
+      bot.enemies.pop();
+      assert.deepEqual(decideBot(bot, 0).command, { targetId: "tower-threat" });
+      bot.enemies.pop();
+      assert.deepEqual(decideBot(bot, 0).command, { targetId: "nearby" });
+    }
+  }
+});
+
+test("healthy non-tanks position cover relative to a selected structure threat", () => {
+  const bot = observation("blue", 1200, 800);
+  bot.self.difficulty = "medium";
+  bot.self.role = "support";
+  const tower = entity("tower", "tower", 1200, 900);
+  tower.fireRange = 0;
+  bot.allies.push(tower, entity("cover", "tank", 1200, 900));
+  bot.enemies.push(entity("unrelated", "tank", 1000, 800), entity("tower-threat", "tank", 1200, 1000));
+  const command = decideBot(bot, 0).command;
+  assert.ok(!("targetId" in command));
+  assert.ok(Math.abs(command.x - 1248) < 1);
+  assert.ok(Math.abs(command.y - 828) < 1);
+});
+
+test("concealed enemies near a structure do not affect defense decisions", () => {
+  const state = new GameState();
+  const bot = Object.assign(new Tank(), {
+    id: "bot", team: "blue", x: 1200, y: 900, controllerType: "bot", botDifficulty: "easy"
+  });
+  const base = Object.assign(new Base(), { id: "base", team: "blue", x: 240, y: 900, sightRange: 0 });
+  const enemy = Object.assign(new Tank(), { id: "enemy", team: "red", x: 300, y: 900 });
+  state.tanks.set(bot.id, bot);
+  state.bases.set(base.id, base);
+  const before = decideBot(observeBot(state, bot), 0);
+  state.tanks.set(enemy.id, enemy);
+  assert.deepEqual(decideBot(observeBot(state, bot), 0), before);
+  base.sightRange = 468;
+  assert.deepEqual(decideBot(observeBot(state, bot), 0).command, { targetId: enemy.id });
+});
+
+test("a distant preferred objective does not mask a reachable enemy", () => {
+  const bot = observation("blue", 1000, 900);
+  bot.self.difficulty = "medium";
+  bot.enemies.push(entity("tower", "tower", 1400, 900), entity("enemy", "tank", 690, 900));
+  assert.deepEqual(decideBot(bot, 0).command, { targetId: "enemy" });
+});
