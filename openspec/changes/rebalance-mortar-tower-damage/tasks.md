@@ -10,4 +10,4 @@
 
 ## 3. Integration Verification
 
-- [ ] 3.1 Validate the OpenSpec change strictly, run workspace tests/builds and the network mortar replication fixture, and review security checks and the final diff.
+- [x] 3.1 Validate the OpenSpec change strictly, run workspace tests/builds and the network mortar replication fixture, and review security checks and the final diff.
