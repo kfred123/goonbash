@@ -197,6 +197,36 @@ test("a bot behind its allied base takes a visible detour and resumes toward the
   assert.ok(bot.x > 330, `expected bot to pass the allied base, got x=${bot.x}, y=${bot.y}, target=${bot.moveTargetX},${bot.moveTargetY}, has=${bot.hasMoveTarget}, lock=${bot.lockedTargetId}`);
 });
 
+test("a bot rejoins its lane after passing an allied blocker", t => {
+  const { room, clients, send } = setup(t, 1);
+  send(0, "add_bot", { team: "blue", role: "tank", difficulty: "easy" });
+  const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
+  Object.assign(bot, { x: 1000, y: 900 });
+  Object.assign(room.state.tanks.get(clients[0].id)!, { team: "blue", x: 1200, y: 900 });
+  room.state.phase = "started";
+  for (let i = 0; i < 80; i++) {
+    room["updateBots"](Date.now());
+    for (let j = 0; j < 5; j++) room["updateTankMovement"](0.1);
+  }
+  assert.ok(bot.x > 1250, `expected bot to pass blocker, got ${bot.x},${bot.y}`);
+});
+
+test("a bot routes around its base to defend against an enemy behind it", t => {
+  const { room, clients, send } = setup(t, 1);
+  send(0, "add_bot", { team: "blue", role: "tank", difficulty: "easy" });
+  const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
+  const enemy = room.state.tanks.get(clients[0].id)!;
+  Object.assign(bot, { x: 500, y: 900 });
+  Object.assign(enemy, { team: "red", x: 120, y: 900 });
+  room.state.phase = "started";
+  for (let i = 0; i < 80; i++) {
+    room["updateBots"](Date.now());
+    for (let j = 0; j < 5; j++) room["updateTankMovement"](0.1);
+  }
+  assert.equal(bot.lockedTargetId, enemy.id);
+  assert.ok(Math.hypot(bot.x - enemy.x, bot.y - enemy.y) <= bot.fireRange);
+});
+
 test("a bot spends successive points on distinct abilities and casts targeted and ground specials in the room", t => {
   const { room, clients, send } = setup(t, 1);
   send(0, "add_bot", { team: "blue", role: "damagedealer", difficulty: "medium" });

@@ -78,3 +78,10 @@ test("concealed enemies near a structure do not affect defense decisions", () =>
   base.sightRange = 468;
   assert.deepEqual(decideBot(observeBot(state, bot), 0).command, { targetId: enemy.id });
 });
+
+test("a distant preferred objective does not mask a reachable enemy", () => {
+  const bot = observation("blue", 1000, 900);
+  bot.self.difficulty = "medium";
+  bot.enemies.push(entity("tower", "tower", 1400, 900), entity("enemy", "tank", 690, 900));
+  assert.deepEqual(decideBot(bot, 0).command, { targetId: "enemy" });
+});
