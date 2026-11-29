@@ -1,4 +1,4 @@
-import { BLUE_BASE_POSITION, PLAYER_COLLISION_RADIUS, RED_BASE_POSITION } from "shared";
+import { ARENA_LANES, PLAYER_COLLISION_RADIUS } from "shared";
 import type { AbilityActivationRequest, AbilityId } from "shared";
 import { chooseBotAbility, chooseBotUpgrade } from "./botAbilities.js";
 import { isMobileUnit, type BotEntity, type BotObservation } from "./botObservation.js";
@@ -16,6 +16,7 @@ function distance(a: Point, b: Point): number {
 
 const COVER_GAP = 3 * PLAYER_COLLISION_RADIUS;
 const PATH_CLEARANCE = 12;
+const LANE_REJOIN_DISTANCE = 2 * PLAYER_COLLISION_RADIUS;
 
 function botObstacleRadius(entity: BotEntity): number {
   if (entity.radius) return entity.radius;
@@ -74,6 +75,44 @@ function routeAroundAlly(self: BotObservation["self"], goal: Point, allies: BotE
     }
   }
   return goal;
+}
+
+function laneObjective(self: BotObservation["self"], allies: BotEntity[]): Point {
+  const base = allies.find(ally => ally.kind === "base");
+  if (base && (self.team === "blue" ? self.x < base.x : self.x > base.x)
+    && distance(self, base) < 4 * (self.radius + botObstacleRadius(base) + PATH_CLEARANCE)) {
+    const middle = ARENA_LANES[1];
+    return self.team === "blue" ? middle[middle.length - 1] : middle[0];
+  }
+  let nearestDistance = Infinity;
+  let goal: Point = self;
+  for (const lane of [ARENA_LANES[1], ARENA_LANES[0], ARENA_LANES[2]]) {
+    const path = self.team === "blue" ? lane : [...lane].reverse();
+    for (let index = 1; index < path.length; index += 1) {
+      const from = path[index - 1], to = path[index];
+      const dx = to.x - from.x, dy = to.y - from.y;
+      const lengthSquared = dx * dx + dy * dy;
+      if (lengthSquared === 0) continue;
+      const t = Math.max(0, Math.min(1, ((self.x - from.x) * dx + (self.y - from.y) * dy) / lengthSquared));
+      const projection = { x: from.x + t * dx, y: from.y + t * dy };
+      const separation = distance(self, projection);
+      if (separation >= nearestDistance) continue;
+      nearestDistance = separation;
+      goal = separation > LANE_REJOIN_DISTANCE && !(index === 1 && t === 0) ? projection
+        : t >= 1 - 1e-6 && index + 1 < path.length ? path[index + 1] : to;
+    }
+  }
+  return goal;
+}
+
+function structureThreat(enemies: BotEntity[], allies: BotEntity[]): BotEntity | undefined {
+  const threats = allies.filter(ally => ally.kind === "base" || ally.kind === "tower")
+    .flatMap(structure => enemies.filter(isMobileUnit)
+      .filter(enemy => distance(structure, enemy) <= structure.fireRange + enemy.fireRange + (structure.radius ?? 0))
+      .map(enemy => ({ enemy, base: structure.kind === "base", separation: distance(structure, enemy) })));
+  threats.sort((a, b) => Number(b.base) - Number(a.base)
+    || a.separation - b.separation || a.enemy.id.localeCompare(b.enemy.id));
+  return threats[0]?.enemy;
 }
 
 function defensivePosition({ self, enemies, allies }: BotObservation): Point | undefined {
@@ -137,10 +176,15 @@ export function decideBot(observation: BotObservation, now: number): BotDecision
   };
   const ordered = enemies.map(entity => ({ entity, score: distance(self, entity) + priority(entity) }))
     .sort((a, b) => a.score - b.score || a.entity.id.localeCompare(b.entity.id)).map(({ entity }) => entity);
-  const target = ordered[0];
-  const objective = self.team === "blue" ? RED_BASE_POSITION : BLUE_BASE_POSITION;
+  const threat = structureThreat(enemies, allies);
+  const target = threat ?? ordered[0];
+  if (threat) {
+    ordered.splice(ordered.indexOf(threat), 1);
+    ordered.unshift(threat);
+  }
   const position = defensivePosition(observation);
-  const command = position ?? (target ? { targetId: target.id } : routeAroundAlly(self, objective, allies));
+  const command = position ?? (target && (threat || isWithinRange(self, target, self.fireRange * 2))
+    ? { targetId: target.id } : routeAroundAlly(self, laneObjective(self, allies), allies));
   const moving = "targetId" in command ? !isWithinRange(self, target, self.fireRange) : !isWithinRange(self, command, 2);
   return {
     command, upgrade: chooseBotUpgrade(self), ability: chooseBotAbility(observation, ordered, moving, now)
