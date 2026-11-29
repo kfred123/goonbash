@@ -175,8 +175,9 @@ class RespawnFixtureRoom extends GameRoom {
           && !enemy.state.tanks.has(owner.sessionId), "owner and teammate get preview; enemy gets deletion");
         const tank = owner.state.tanks.get(owner.sessionId)!;
         const preview = { x: tank.x, y: tank.y };
-        assert.ok(tank.respawnAt >= beforeDeath + level * 2000);
-        assert.ok(tank.respawnAt <= Date.now() + level * 2000);
+        const respawnDelay = 5000 + Math.max(0, level - 1) * 2000;
+        assert.ok(tank.respawnAt >= beforeDeath + respawnDelay);
+        assert.ok(tank.respawnAt <= Date.now() + respawnDelay);
         assert.equal(teammate.state.tanks.get(owner.sessionId)!.respawnAt, 0);
         const base = team === "blue" ? BLUE_BASE_POSITION : RED_BASE_POSITION;
         const distance = Math.hypot(tank.x - base.x, tank.y - base.y);

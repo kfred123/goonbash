@@ -6,7 +6,7 @@ import { lobbyRegistry } from "../lobbies/LobbyRegistry.js";
 import { canChangeRole, canChangeTeam, canJoinRoom, canManageLobby, canUseGameplayActions, normalizePlayerName, resolveHostAfterLeave, selectBalancedTeam } from "./lobbyControls.js";
 import { allPlayersReady, COUNTDOWN_DURATION_MS, isBotDifficulty, LOBBY_ACTION_ERROR } from "shared";
 import { clampToBounds, createShotProjectile, findNearestEnemyInRange, getLivingTowers, hasDied, hasProjectileReachedTarget, isReadyToRespawn, isWithinRange, stepHomingProjectile, stepProjectileTowardTarget, stepToward, applyDamage as computeDamagedHp, nearBasePosition, respawnDelayMs, respawnTank, tickShooter } from "./combat.js";
-import { activateAbility, applyDamageReduction, applyMovementDisable, canActivateRoleAbility, effectiveFireCooldown, effectiveMoveSpeed, healOverTick, homingRocketDamage, isAbilityActive, isMovementDisabled, isValidRocketTarget, isValidShockTarget } from "./ability.js";
+import { activateAbility, applyDamageReduction, applyMovementDisable, canActivateRoleAbility, effectiveFireCooldown, effectiveMoveSpeed, healOverTick, homingRocketDamage, isAbilityActive, isMovementDisabled, isValidRocketTarget, isValidShockTarget, passiveHealOverTick } from "./ability.js";
 import { getLaneTowerPlacements } from "./towerPlacement.js";
 import { effectiveScoutTerrainMoveSpeed, effectiveTerrainMoveSpeed } from "./terrain.js";
 import { applyTankProgressionStats, distributeKillXp, purchaseAbilityUpgrade } from "./progressionService.js";
@@ -394,6 +394,7 @@ export class GameRoom extends Room<GameState> {
     if (!canUseGameplayActions(this.state.phase)) return;
     this.resolveRespawns(now);
     this.updateTankMovement(elapsedSeconds);
+    this.resolvePassiveTankHealing(elapsedSeconds);
     this.resolveHealerAuras(elapsedSeconds, now);
 
     this.updateMinionMovement(elapsedSeconds);
@@ -966,6 +967,14 @@ export class GameRoom extends Room<GameState> {
     tank.fireDamage = stats.fireDamage;
     applyTankProgressionStats(tank);
     tank.hp = tank.maxHp;
+  }
+
+  /** Passively heals living player tanks at one percent of current maximum HP per second. */
+  private resolvePassiveTankHealing(elapsedSeconds: number) {
+    this.state.tanks.forEach((tank) => {
+      if (tank.state === "dead" || tank.hp <= 0 || tank.hp >= tank.maxHp) return;
+      tank.hp = passiveHealOverTick(tank.hp, tank.maxHp, elapsedSeconds);
+    });
   }
 
   /** Heals allied tanks and minions within each active Healer aura once per tick. */

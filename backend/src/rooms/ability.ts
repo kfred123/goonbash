@@ -59,6 +59,12 @@ export function healOverTick(hp: number, maxHp: number, healPerSecond: number, e
   return Math.min(maxHp, hp + healPerSecond * elapsedSeconds);
 }
 
+export const PASSIVE_HEAL_PERCENT = 0.01;
+
+export function passiveHealOverTick(hp: number, maxHp: number, elapsedSeconds: number): number {
+  return healOverTick(hp, maxHp, maxHp * PASSIVE_HEAL_PERCENT, elapsedSeconds);
+}
+
 export function abilityConfig(abilityId: AbilityId, level: number): AbilityConfig {
   return computeAbilityConfigForLevel(abilityId, level);
 }

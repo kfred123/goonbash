@@ -62,7 +62,7 @@ for (const team of ["blue", "red"] as const) {
       const distance = Math.hypot(tank.x - base.x, tank.y - base.y);
       assert.ok(distance >= 80 && distance <= 140);
       assert.ok(tank.x >= 60 && tank.x <= 2340 && tank.y >= 60 && tank.y <= 1740);
-      const deadline = now + level * 2000;
+      const deadline = now + (5000 + Math.max(0, level - 1) * 2000);
       assert.equal(tank.respawnAt, deadline);
 
       room["onMessageHandlers"].command(client, { x: 1400, y: 900 });
@@ -96,7 +96,7 @@ for (const team of ["blue", "red"] as const) {
       tank.level = level + 1;
       now += 500;
       room["applyDamage"](tank, 1000);
-      assert.equal(tank.respawnAt, now + (level + 1) * 2000);
+      assert.equal(tank.respawnAt, now + (5000 + level * 2000));
     });
   }
 }

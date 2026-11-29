@@ -190,7 +190,7 @@ export function nearBasePosition(baseX: number, baseY: number, bounds: WorldBoun
 }
 
 export function respawnDelayMs(level: number): number {
-  return level * 2_000;
+  return 5_000 + Math.max(0, Math.floor(level) - 1) * 2_000;
 }
 
 /** Restores a tank at the position selected when it died. */
