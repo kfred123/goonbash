@@ -63,7 +63,9 @@ test("new minions are stronger for each destroyed enemy tower, team-wide and cap
   assert.equal(upgraded.level, 1);
   assert.equal(upgraded.maxHp, Math.round(base.maxHp * 1.1));
   assert.equal(upgraded.hp, upgraded.maxHp);
-  assert.equal(upgraded.fireDamage, Math.round(base.fireDamage * 1.1));
+  assert.ok(Math.abs(upgraded.fireDamage - 5.5) < 1e-9);
   for (const tower of red) room["applyDamage"](tower, tower.hp);
-  assert.equal(spawned()[0].level, 3);
+  const capped = spawned()[0];
+  assert.equal(capped.level, 3);
+  assert.ok(Math.abs(capped.fireDamage - 6.5) < 1e-9);
 });

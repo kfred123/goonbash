@@ -21,7 +21,7 @@ export function createMinionBeetle(
   const legs = scene.add.graphics();
   const hull = scene.add.graphics();
   const armor = scene.add.graphics();
-  const chevrons = scene.add.graphics().setPosition(0, -size * 0.75);
+  const chevrons = scene.add.graphics().setPosition(0, -size * 1.35);
   const cannon = scene.add.graphics().setScale(scale).setRotation(heading);
   drawBeetleLegs(legs, 0, false);
   drawBeetleHull(hull, teamColor);

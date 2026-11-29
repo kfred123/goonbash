@@ -1074,7 +1074,7 @@ export class GameRoom extends Room<GameState> {
         const multiplier = minionLevelMultiplier(minion.level);
         minion.maxHp = Math.round(minion.maxHp * multiplier);
         minion.hp = minion.maxHp;
-        minion.fireDamage = Math.round(minion.fireDamage * multiplier);
+        minion.fireDamage *= multiplier;
         const path = base.team === "blue" ? lanePath : [...lanePath].reverse();
         const [start, firstWaypoint, ...restOfPath] = path;
         minion.x = start.x;
