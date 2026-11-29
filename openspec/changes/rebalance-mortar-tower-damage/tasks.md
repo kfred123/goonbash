@@ -6,7 +6,7 @@
 
 ## 2. Bot Siege Targeting
 
-- [ ] 2.1 Restrict structure Mortar candidates to normal attack range before priority and fallback selection; test towers/bases, exact boundaries, mobile-target fallback, other abilities, cooldown, and loss of visibility using existing bot tests.
+- [x] 2.1 Restrict structure Mortar candidates to normal attack range before priority and fallback selection; test towers/bases, exact boundaries, mobile-target fallback, other abilities, cooldown, and loss of visibility using existing bot tests.
 
 ## 3. Integration Verification
 

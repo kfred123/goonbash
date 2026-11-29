@@ -103,7 +103,7 @@ test("two live clients learn independent skills and observe delayed blind siege 
   assert.equal(impacts.length, 0);
   blue.send("fixture", "impact");
   await until(() => impacts.length === 1 && red.state.tanks.get(red.sessionId)!.hp === 76, "blind damage");
-  await until(() => red.state.towers.get("siege-tower")!.hp === towerHp - 72, "triple structure damage");
+  await until(() => red.state.towers.get("siege-tower")!.hp === towerHp - 36, "tuned structure damage");
   assert.equal(opposingImpacts.length, 1);
   assert.equal(blue.state.tanks.has(red.sessionId), false);
   assert.equal(blue.state.towers.size, 0);
@@ -119,7 +119,7 @@ test("two live clients learn independent skills and observe delayed blind siege 
   blue.send("fixture", "dodge");
   blue.send("fixture", "almost-impact");
   blue.send("fixture", "impact");
-  await until(() => impacts.length === 2 && red.state.towers.get("siege-tower")!.hp === towerHp - 144, "dodged second shot");
+  await until(() => impacts.length === 2 && red.state.towers.get("siege-tower")!.hp === towerHp - 72, "dodged second shot");
   assert.equal(red.state.tanks.get(red.sessionId)!.hp, 76);
   assert.equal(opposingImpacts.length, 2, "the surviving tower still supplies team vision of its impact point");
   blue.send("fixture", "reset-cooldown");

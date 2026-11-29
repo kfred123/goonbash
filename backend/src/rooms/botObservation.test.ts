@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ARENA_LANES, Base, GameState, ROLE_ABILITY_IDS, Tank, type AbilityActivationRequest, type Role } from "shared";
+import { ARENA_LANES, Base, GameState, ROLE_ABILITY_IDS, Tank, Tower, type AbilityActivationRequest, type Role } from "shared";
+import { chooseBotAbility } from "./botAbilities.js";
 import { observeBot } from "./botObservation.js";
 import { decideBot } from "./botPolicy.js";
 
@@ -151,4 +152,67 @@ test("learned specials select an eligible ally, enemy or lane point; stale or di
     assert.equal(decideBot(observation, 1000).ability, undefined);
     skill.level = 0;
   }
+});
+
+test("bot mortar requires normal attack range for structures without limiting mobile targets or other abilities", () => {
+  const state = new GameState();
+  const bot = Object.assign(new Tank(), {
+    id: "bot", team: "red", role: "damagedealer", x: 1000, y: 900,
+    controllerType: "bot", botDifficulty: "medium", fireRange: 200
+  });
+  bot.abilities.get("damagedealer-mortar")!.level = 1;
+  state.tanks.set(bot.id, bot);
+  const observation = observeBot(state, bot);
+  const choose = () => chooseBotAbility(observation, observation.enemies, false, 1000);
+  for (const difficulty of ["easy", "medium", "hard"] as const) {
+    observation.self.difficulty = difficulty;
+    for (const kind of ["tower", "base"] as const) {
+      const structure = { id: kind, kind, x: 1200.01, y: 900, hp: 1000, maxHp: 1000, fireRange: 200 };
+      observation.enemies = [structure];
+      assert.equal(choose(), undefined);
+      structure.x = 1200;
+      assert.deepEqual(choose(), { abilityId: "damagedealer-mortar", targetX: 1200, targetY: 900 });
+      structure.x = 1100;
+      assert.deepEqual(choose(), { abilityId: "damagedealer-mortar", targetX: 1100, targetY: 900 });
+      observation.self.abilities["damagedealer-mortar"]!.cooldownEndsAt = 2000;
+      assert.equal(choose(), undefined);
+      observation.self.abilities["damagedealer-mortar"]!.cooldownEndsAt = 0;
+      structure.x = 1500;
+      for (const mobileKind of ["tank", "minion"] as const) {
+        const mobile = { ...structure, id: mobileKind, kind: mobileKind, x: 1900 };
+        observation.enemies = [structure, mobile];
+        assert.deepEqual(choose(), { abilityId: "damagedealer-mortar", targetX: 1900, targetY: 900 });
+        mobile.x = 1900.01;
+        assert.equal(choose(), undefined);
+      }
+      observation.enemies = [structure];
+      structure.x = 1250;
+      observation.self.abilities["damagedealer-homing-rocket"] = { level: 1, cooldownEndsAt: 0 };
+      assert.deepEqual(choose(), { abilityId: "damagedealer-homing-rocket", targetId: structure.id });
+      delete observation.self.abilities["damagedealer-homing-rocket"];
+      observation.self.fireRange = 1000;
+      structure.x = 1900.01;
+      assert.equal(choose(), undefined);
+      observation.self.fireRange = 200;
+    }
+  }
+});
+
+test("bot mortar does not reuse tower coordinates after team vision is lost", () => {
+  const state = new GameState();
+  const bot = Object.assign(new Tank(), {
+    id: "bot", team: "red", role: "damagedealer", x: 1000, y: 900,
+    controllerType: "bot", botDifficulty: "medium"
+  });
+  bot.abilities.get("damagedealer-mortar")!.level = 1;
+  const tower = Object.assign(new Tower(), { id: "tower", team: "blue", x: 1100, y: 900 });
+  state.tanks.set(bot.id, bot);
+  state.towers.set(tower.id, tower);
+  assert.deepEqual(decideBot(observeBot(state, bot), 1000).ability,
+    { abilityId: "damagedealer-mortar", targetX: tower.x, targetY: tower.y });
+  bot.x = 2000;
+  bot.fireRange = 1000;
+  const concealed = observeBot(state, bot);
+  assert.equal(concealed.enemies.length, 0);
+  assert.equal(decideBot(concealed, 1000).ability, undefined);
 });
