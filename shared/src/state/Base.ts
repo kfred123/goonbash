@@ -14,6 +14,7 @@ export class Base extends Entity {
   @type("string") targetId: string = "";
   @type("number") shotCount: number = 0;
   @type("number") shotAngle: number = 0;
+  @type("number") protection: number = 0;
 
   constructor() {
     super();

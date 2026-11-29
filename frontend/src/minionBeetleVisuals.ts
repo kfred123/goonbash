@@ -95,3 +95,41 @@ export function drawBeetleCannon(g: Drawing, teamColor: number) {
   g.lineStyle(3, 0xd6e7f3);
   g.lineBetween(0, 1, 0, 12);
 }
+
+const GOLD = 0xffd54a;
+export const MINION_MAX_VISUAL_LEVEL = 3;
+
+/** Body scale multiplier: +8% per level. */
+export function getBeetleLevelScale(level: number): number {
+  return 1 + 0.08 * Math.min(Math.max(0, level), MINION_MAX_VISUAL_LEVEL);
+}
+
+/** Armor plates (level 1+) and side horns (level 2+) in hull coordinates; gold at max level. */
+export function drawBeetleArmor(g: Drawing, level: number) {
+  g.clear();
+  if (level < 1) return;
+  const color = level >= MINION_MAX_VISUAL_LEVEL ? GOLD : METAL;
+  for (const side of [-1, 1]) {
+    const x = side > 0 ? 16 : -22;
+    plate(g, [[x, -8], [x + 6, -8], [x + 6, 8], [x, 8]], color, 2);
+  }
+  if (level >= 2) {
+    for (const side of [-1, 1]) plate(g, [[side * 10, -29], [side * 20, -29], [side * 15, -42]], color, 2);
+  }
+}
+
+/** One upward chevron per level, centered on x=0. */
+export function drawLevelChevrons(g: Drawing, level: number) {
+  g.clear();
+  const count = Math.min(Math.max(0, level), MINION_MAX_VISUAL_LEVEL);
+  const color = count >= MINION_MAX_VISUAL_LEVEL ? GOLD : 0xffffff;
+  for (let i = 0; i < count; i++) {
+    const x = (i - (count - 1) / 2) * 8;
+    g.lineStyle(3, INK);
+    g.lineBetween(x - 3, 2, x, -1);
+    g.lineBetween(x, -1, x + 3, 2);
+    g.lineStyle(1.5, color);
+    g.lineBetween(x - 3, 2, x, -1);
+    g.lineBetween(x, -1, x + 3, 2);
+  }
+}

@@ -64,3 +64,7 @@ export type {
 	LobbyErrorResponse
 } from "./lobby";
 export { normalizeLobbyName, isPreMatch, allPlayersReady, isBotDifficulty, LOBBY_ACTION_ERROR, LOBBY_NAME_ERROR, COUNTDOWN_DURATION_MS } from "./lobby";
+export {
+  BASE_PROTECTION_PER_TOWER, MAX_BASE_PROTECTION, MINION_BONUS_PER_LEVEL, MAX_MINION_LEVEL,
+  baseProtectionForTowers, minionLevelForDestroyedTowers, minionLevelMultiplier
+} from "./towerProgression";

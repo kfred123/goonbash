@@ -167,7 +167,7 @@ test("impact uses current enemy centers, never intercepts or follows, and ignore
   assert.equal(outside.hp, 100);
   assert.equal(ruin.hp, 0);
   assert.equal(tower.hp, 128);
-  assert.equal(base.hp, 128);
+  assert.equal(base.hp, 142.4); // 72 damage reduced 20% by the two living red towers
 });
 
 test("damage snapshots survive upgrades and shooter death; later shots use new values", (t) => {
