@@ -188,7 +188,7 @@ export function decideBot(observation: BotObservation, now: number): BotDecision
   const command = position ?? (target
     ? approach && (approach.x !== target.x || approach.y !== target.y) ? approach : { targetId: target.id }
     : routeAroundAlly(self, laneObjective(self, allies), allies));
-  const moving = "targetId" in command ? !isWithinRange(self, target, self.fireRange) : !isWithinRange(self, command, 2);
+  const moving = "targetId" in command ? !!target && !isWithinRange(self, target, self.fireRange) : !isWithinRange(self, command, 2);
   return {
     command, upgrade: chooseBotUpgrade(self), ability: chooseBotAbility(observation, ordered, moving, now)
   };
