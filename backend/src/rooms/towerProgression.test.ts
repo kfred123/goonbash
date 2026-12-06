@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, TestContext } from "node:test";
-import { Base, Tower } from "shared";
+import { Base, KILL_XP_TOWER, Tank, Tower } from "shared";
 import { GameRoom } from "./GameRoom.js";
 import { lobbyRegistry } from "../lobbies/LobbyRegistry.js";
 
@@ -68,4 +68,21 @@ test("new minions are stronger for each destroyed enemy tower, team-wide and cap
   const capped = spawned()[0];
   assert.equal(capped.level, 3);
   assert.ok(Math.abs(capped.fireDamage - 6.5) < 1e-9);
+});
+
+test("destroying a tower awards XP only to nearby living tanks of the opposing team", (t) => {
+  const { room, towers } = setup(t);
+  const tower = towers("red")[0];
+  const place = (id: string, team: string, dx: number) => {
+    const tank = Object.assign(new Tank(), { id, team, x: tower.x + dx, y: tower.y, state: "alive" });
+    room.state.tanks.set(id, tank);
+    return tank;
+  };
+  const scorer = place("scorer", "blue", 100);
+  const far = place("far", "blue", 900);
+  const victimSide = place("victim-side", "red", 100);
+  room["applyDamage"](tower, tower.hp);
+  assert.equal(scorer.xp, KILL_XP_TOWER);
+  assert.equal(far.xp, 0);
+  assert.equal(victimSide.xp, 0);
 });

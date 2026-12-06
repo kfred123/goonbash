@@ -231,12 +231,14 @@ test("late-arriving enemies are hit, shields mitigate and multi-kills award once
   assert.equal(room.state.minions.has(minion.id), false);
   assert.equal(tower.hp, 0);
   assert.equal(tower.targetId, "");
-  assert.equal(blue.xp, 60);
+  assert.equal(blue.level, 2);
+  assert.equal(blue.xp, 10);
   const stats = room.state.playerStats.get(blue.id)!;
   assert.equal(stats.kills, 1);
   assert.equal(stats.damageDealt, 12 + 24 + 24 + 36);
   room["updateProjectiles"](1500);
-  assert.equal(blue.xp, 60);
+  assert.equal(blue.level, 2);
+  assert.equal(blue.xp, 10);
   room["createBase"]("red", 2160, 900);
   room["resolveRespawns"](Date.now() + 5000);
   assert.equal(red.state, "alive");

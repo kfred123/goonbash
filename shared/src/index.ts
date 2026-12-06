@@ -32,6 +32,7 @@ export {
   KILL_XP_MINION,
   KILL_XP_PLAYER,
   KILL_XP_RADIUS,
+  KILL_XP_TOWER,
   HP_PER_LEVEL,
   DAMAGE_PER_LEVEL,
   getRequiredXpForNextLevel,
