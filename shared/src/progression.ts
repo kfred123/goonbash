@@ -2,6 +2,7 @@ import type { RoleStats } from "./roles.js";
 
 export const KILL_XP_MINION = 10;
 export const KILL_XP_PLAYER = 50;
+export const KILL_XP_TOWER = KILL_XP_PLAYER;
 export const KILL_XP_RADIUS = 500;
 export const HP_PER_LEVEL = 5;
 export const DAMAGE_PER_LEVEL = 0.5;

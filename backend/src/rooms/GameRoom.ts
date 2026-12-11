@@ -896,15 +896,16 @@ export class GameRoom extends Room<GameState> {
       const victimPos = { x: entity.x, y: entity.y };
       if (actualDamage > 0) recordPlayerKill(attackerStats, entity.team);
       this.killTank(entity);
-      distributeKillXp(victimPos, true, this.state.tanks.values());
+      distributeKillXp(victimPos, entity.team, "player", this.state.tanks.values());
     } else if (entity instanceof Minion) {
       const victimPos = { x: entity.x, y: entity.y };
       this.state.minions.delete(entity.id);
       this.minionPaths.delete(entity.id);
       this.minionDetours.delete(entity.id);
       this.minionLanes.delete(entity.id);
-      distributeKillXp(victimPos, false, this.state.tanks.values());
+      distributeKillXp(victimPos, entity.team, "minion", this.state.tanks.values());
     } else if (entity instanceof Tower) {
+      distributeKillXp({ x: entity.x, y: entity.y }, entity.team, "tower", this.state.tanks.values());
       entity.targetId = "";
       this.syncBaseProtection();
     } else if (entity instanceof Barricade) {

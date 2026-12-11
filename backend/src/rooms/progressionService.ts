@@ -10,6 +10,7 @@ import {
   resolveRoleStats,
   KILL_XP_MINION,
   KILL_XP_PLAYER,
+  KILL_XP_TOWER,
   KILL_XP_RADIUS
 } from "shared";
 import type { AbilityId } from "shared";
@@ -23,6 +24,7 @@ export interface AbilityProgress {
 
 export interface ProgressionTank extends Point {
   id: string;
+  team: string;
   role: string;
   state: "alive" | "dead";
   level: number;
@@ -34,17 +36,26 @@ export interface ProgressionTank extends Point {
   fireDamage: number;
 }
 
+export type KillXpVictim = "minion" | "player" | "tower";
+
+const KILL_XP_BY_VICTIM: Record<KillXpVictim, number> = {
+  minion: KILL_XP_MINION,
+  player: KILL_XP_PLAYER,
+  tower: KILL_XP_TOWER
+};
+
 /**
- * Finds all living tanks within range of a target position.
+ * Finds all living tanks within range of a target position, excluding the victim's team.
  */
 export function findEligibleTanksForKillXp<T extends ProgressionTank>(
   targetPos: Point,
+  victimTeam: string,
   tanks: Iterable<T>,
   radius: number = KILL_XP_RADIUS
 ): T[] {
   const eligible: T[] = [];
   for (const tank of tanks) {
-    if (tank.state === "dead") continue;
+    if (tank.state === "dead" || tank.team === victimTeam) continue;
     if (isWithinRange(tank, targetPos, radius)) {
       eligible.push(tank);
     }
@@ -67,17 +78,18 @@ export function applyTankProgressionStats(tank: ProgressionTank): void {
 }
 
 /**
- * Grants kill XP to all eligible living tanks within KILL_XP_RADIUS of the victim.
+ * Grants kill XP to all living tanks of the scoring (non-victim) team within KILL_XP_RADIUS of the victim.
  * For each tank, applies level-up and stat gains.
  */
 export function distributeKillXp<T extends ProgressionTank>(
   victimPos: Point,
-  isPlayerKill: boolean,
+  victimTeam: string,
+  victimKind: KillXpVictim,
   tanks: Iterable<T>,
   radius: number = KILL_XP_RADIUS
 ): void {
-  const amount = isPlayerKill ? KILL_XP_PLAYER : KILL_XP_MINION;
-  const eligible = findEligibleTanksForKillXp(victimPos, tanks, radius);
+  const amount = KILL_XP_BY_VICTIM[victimKind];
+  const eligible = findEligibleTanksForKillXp(victimPos, victimTeam, tanks, radius);
   for (const tank of eligible) {
     const progress = addExperience(tank.level, tank.xp, tank.skillPoints, amount);
     const leveledUp = progress.level > tank.level;

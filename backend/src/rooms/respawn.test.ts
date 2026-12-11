@@ -106,7 +106,7 @@ test("dead previews neither fight nor heal nor grant vision, and kill XP uses th
   const { room, tank } = setup(t);
   tank.x = 1200;
   tank.y = 600;
-  const nearDeath = Object.assign(new Tank(), { id: "near-death", team: "red", x: 1200, y: 600, fireRange: 0 });
+  const nearDeath = Object.assign(new Tank(), { id: "near-death", team: tank.team === "blue" ? "red" : "blue", x: 1200, y: 600, fireRange: 0 });
   const nearBase = Object.assign(new Tank(), { id: "near-base", team: tank.team, x: tank.x < 1000 ? 240 : 2160, y: 900, role: "healer", fireRange: 0 });
   const base = room.state.bases.get(`${tank.team}-base`)!;
   nearBase.x = base.x;

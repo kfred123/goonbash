@@ -10,6 +10,7 @@ import {
 import {
   KILL_XP_MINION,
   KILL_XP_PLAYER,
+  KILL_XP_TOWER,
   KILL_XP_RADIUS,
   HP_PER_LEVEL,
   DAMAGE_PER_LEVEL,
@@ -23,6 +24,7 @@ import { AbilityProgress } from "./progressionService.js";
 function createMockTank(partial: Partial<ProgressionTank> = {}): ProgressionTank {
   return {
     id: "tank-1",
+    team: "blue",
     role: "tank",
     state: "alive",
     x: 0,
@@ -43,31 +45,36 @@ function createMockTank(partial: Partial<ProgressionTank> = {}): ProgressionTank
   };
 }
 
-test("findEligibleTanksForKillXp selects only living tanks within radius", () => {
+test("findEligibleTanksForKillXp selects only living scoring-team tanks within radius", () => {
   const victimPos = { x: 100, y: 100 };
   const nearAlive = createMockTank({ id: "near-alive", x: 200, y: 100 }); // dist = 100
   const boundaryAlive = createMockTank({ id: "boundary", x: 100 + KILL_XP_RADIUS, y: 100 }); // dist = 500
   const outsideAlive = createMockTank({ id: "outside", x: 100 + KILL_XP_RADIUS + 1, y: 100 }); // dist = 501
   const nearDead = createMockTank({ id: "near-dead", x: 150, y: 100, state: "dead" });
+  const victimTeam = createMockTank({ id: "victim-team", x: 150, y: 100, team: "red" });
 
-  const eligible = findEligibleTanksForKillXp(victimPos, [nearAlive, boundaryAlive, outsideAlive, nearDead]);
+  const eligible = findEligibleTanksForKillXp(
+    victimPos, "red", [nearAlive, boundaryAlive, outsideAlive, nearDead, victimTeam]
+  );
   assert.deepEqual(eligible.map((t) => t.id), ["near-alive", "boundary"]);
 });
 
-test("distributeKillXp awards fixed minion XP (10) and player XP (50) regardless of team or damage", () => {
+test("distributeKillXp awards minion (10), player (50) and tower (50) XP to the scoring team only", () => {
   const victimPos = { x: 0, y: 0 };
-  const ally = createMockTank({ id: "ally", x: 50, y: 0, level: 1, xp: 0 });
-  const enemy = createMockTank({ id: "enemy", x: 80, y: 0, level: 1, xp: 0 });
+  const scorer = createMockTank({ id: "scorer", x: 50, y: 0, level: 5, xp: 0 });
+  const victimSide = createMockTank({ id: "victim-side", team: "red", x: 80, y: 0, level: 1, xp: 0 });
 
-  // Minion kill: +10 XP each
-  distributeKillXp(victimPos, false, [ally, enemy]);
-  assert.equal(ally.xp, KILL_XP_MINION);
-  assert.equal(enemy.xp, KILL_XP_MINION);
+  distributeKillXp(victimPos, "red", "minion", [scorer, victimSide]);
+  assert.equal(scorer.xp, KILL_XP_MINION);
+  assert.equal(victimSide.xp, 0);
 
-  // Player kill: +50 XP each
-  distributeKillXp(victimPos, true, [ally, enemy]);
-  assert.equal(ally.xp, KILL_XP_MINION + KILL_XP_PLAYER);
-  assert.equal(enemy.xp, KILL_XP_MINION + KILL_XP_PLAYER);
+  distributeKillXp(victimPos, "red", "player", [scorer, victimSide]);
+  assert.equal(scorer.xp, KILL_XP_MINION + KILL_XP_PLAYER);
+  assert.equal(victimSide.xp, 0);
+
+  distributeKillXp(victimPos, "red", "tower", [scorer, victimSide]);
+  assert.equal(scorer.xp, KILL_XP_MINION + KILL_XP_PLAYER + KILL_XP_TOWER);
+  assert.equal(victimSide.xp, 0);
 });
 
 test("distributeKillXp triggers level-up, gives skill points, and updates stats immediately", () => {
@@ -75,7 +82,7 @@ test("distributeKillXp triggers level-up, gives skill points, and updates stats 
   const tank = createMockTank({ level: 1, xp: 80, skillPoints: 0 });
 
   // Player kill (+50 XP): 80 + 50 = 130 -> advances to level 2 with 30 XP, 1 skill point
-  distributeKillXp(victimPos, true, [tank]);
+  distributeKillXp(victimPos, "red", "player", [tank]);
   assert.equal(tank.level, 2);
   assert.equal(tank.xp, 30);
   assert.equal(tank.skillPoints, 1);
