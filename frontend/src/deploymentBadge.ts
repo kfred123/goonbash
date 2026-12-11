@@ -1,3 +1,5 @@
+import { backendEndpoints } from './backendConfig';
+
 interface DeploymentInfo {
   commitSha: string;
   commitShortSha: string;
@@ -5,9 +7,7 @@ interface DeploymentInfo {
   deployedAt: string;
 }
 
-const BACKEND_HTTP_URL =
-  (import.meta as any).env?.VITE_BACKEND_HTTP_URL ||
-  `${window.location.protocol}//${window.location.hostname}:2567`;
+const BACKEND_HTTP_URL = backendEndpoints.http;
 
 function formatTimestamp(deployedAt: string): string {
   if (deployedAt === 'unknown') return 'unknown';

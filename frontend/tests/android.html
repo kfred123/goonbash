@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Android acceptance checks</title>
+<style>body { margin: 0; background: black; color: white; } canvas { display: block; touch-action: none; }</style>
+<pre id="result">Running...</pre>
+<div id="game-container"></div>
+<script type="module">
+  import Phaser from 'phaser';
+  import { Capacitor } from '@capacitor/core';
+  import { App } from '@capacitor/app';
+  import { GameState, Tank } from 'shared';
+  import { initAndroidViewport } from '../src/androidPresentation.ts';
+
+  Capacitor.getPlatform = () => 'android';
+  App.addListener = async () => ({ remove: async () => {} });
+  const { GameScene } = await import('../src/GameScene.ts');
+  initAndroidViewport();
+  const checks = [];
+  function check(condition, label) {
+    if (!condition) throw new Error(label);
+    checks.push(label);
+  }
+
+  class AndroidChecks extends GameScene {
+    showMainMenu(message = '') { this.finalMenuMessage = message; }
+    update() {}
+    async create() {
+      super.create();
+      try {
+        const state = new GameState();
+        state.phase = 'started';
+        const local = Object.assign(new Tank(), {
+          id: 'local', name: 'Android', team: 'blue', role: 'damagedealer', x: 1000, y: 600
+        });
+        for (const ability of local.abilities.values()) ability.level = 1;
+        state.tanks.set('local', local);
+        const requests = [];
+        this.room = {
+          sessionId: 'local', state, connection: { isOpen: true },
+          send: (...args) => requests.push(args), removeAllListeners() {}, leave: async () => {},
+          onLeave() {}, onMessage() {}, onStateChange() {}
+        };
+        this.createArena('Android browser landscape title with a long name');
+        this.arenaStarted = true;
+        this.upsertTank(local, 'local');
+        this.refreshAbilityHud();
+        check(!Phaser.Geom.Intersects.RectangleToRectangle(this.arenaTitle.getBounds(), this.statusText.getBounds()) &&
+          this.arenaTitle.getBounds().right <= this.scale.width - 90,
+          'Long Android match titles leave the connection status and minimap unobstructed');
+        const controls = [...document.querySelectorAll('#android-hud button:not([hidden])')];
+        check(controls.every(button => {
+          const bounds = button.getBoundingClientRect();
+          return bounds.width >= 48 && bounds.height >= 48;
+        }), 'Every Android HUD hit region is at least 48 by 48 CSS dp');
+        check(controls.every((button, index) => {
+          const a = button.getBoundingClientRect();
+          return controls.slice(index + 1).every(other => {
+            const b = other.getBoundingClientRect();
+            return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
+          });
+        }), 'Android HUD controls do not overlap');
+        const click = (x, y) => this.handlePointerClick({
+          x: 100, y: 100, worldX: x, worldY: y, button: 0, wasTouch: true
+        });
+        this.activateAbility('damagedealer-mortar');
+        click(1300, 600);
+        check(requests.length === 0 && this.touchAim.x === 1300, 'A ground tap stages Mortar without casting');
+        this.cameras.main.setScroll(200, 100).setZoom(1.5);
+        this.confirmTouchAim();
+        this.confirmTouchAim();
+        check(requests.length === 1 && requests[0][1].targetX === 1300,
+          'Confirmation casts exactly once at the staged world point, independent of camera changes');
+        this.activateAbility('damagedealer-mortar');
+        click(2300, 600);
+        this.confirmTouchAim();
+        check(requests.length === 1 && this.weaponSelection === 'mortar', 'Invalid ground cannot be confirmed');
+        this.handleAndroidBack();
+        check(this.weaponSelection === null && requests.length === 1, 'Android Back cancels aim without issuing a command');
+        this.activateAbility('damagedealer-mortar');
+        click(1300, 600);
+        local.x = 100;
+        this.confirmTouchAim();
+        check(requests.length === 1, 'Confirmation revalidates current tank range');
+        local.x = 1000;
+        this.touchZoom.start(1, { x: 100, y: 100 }, true, 1, 1);
+        this.handleAndroidState(false);
+        click(1400, 600);
+        check(!this.touchZoom.canTap(1) && this.weaponSelection === null && requests.length === 1,
+          'Backgrounding clears unfinished touches and aim and prevents commands');
+        this.handleAndroidState(true);
+        click(1400, 600);
+        check(requests.length === 2 && requests[1][0] === 'command', 'A new foreground tap resumes normal commands');
+
+        this.touchZoom.start(1, { x: 100, y: 100 }, true, 1, 1);
+        this.touchZoom.start(2, { x: 150, y: 100 }, true, 1, 2);
+        this.finishTouch({ id: 2, x: 150, y: 100, wasTouch: true, event: { touches: [1] } }, false);
+        this.finishTouch({ id: 1, x: 100, y: 100, wasTouch: true, event: { touches: [] } }, false);
+        check(requests.length === 2, 'Pinch releases do not issue world commands');
+
+        const enemy = Object.assign(new Tank(), { id: 'enemy', team: 'red', x: 1080, y: 600 });
+        const concealed = Object.assign(new Tank(), { id: 'concealed', team: 'red', x: 1800, y: 600 });
+        state.tanks.set('enemy', enemy);
+        state.tanks.set('concealed', concealed);
+        this.rebuildVision();
+        this.upsertTank(enemy, 'enemy');
+        this.upsertTank(concealed, 'concealed');
+        this.activateAbility('damagedealer-homing-rocket');
+        click(1080, 600);
+        check(requests.at(-1)[1].targetId === 'enemy' && this.weaponSelection === null,
+          'Touch unit targeting sends only the selected ability to a visible enemy');
+        const beforeHidden = requests.length;
+        this.activateAbility('damagedealer-homing-rocket');
+        click(1800, 600);
+        check(requests.length === beforeHidden && this.weaponSelection === 'rocket',
+          'Concealed targets cannot become touch ability or ordinary attack commands');
+        this.cancelRocketTargetSelection();
+        local.role = 'tank';
+        local.y = 900;
+        this.activateAbility('tank-barricade');
+        click(1050, 900);
+        check(requests.length === beforeHidden, 'Barricade also stages its ground point');
+        this.confirmTouchAim();
+        check(requests.at(-1)[1].abilityId === 'tank-barricade' && requests.at(-1)[1].targetY === 900,
+          'Barricade confirmation uses the same validated world point');
+
+        state.phase = 'ended';
+        state.winnerTeam = 'red';
+        this.showMatchResults(state);
+        check(Math.abs(this.scale.width - document.getElementById('game-container').getBoundingClientRect().width) < 1 &&
+          this.scale.height === 760,
+          'Leaving the arena expands results to the full scrollable menu instead of keeping stale arena bounds');
+        this.clearArenaPresentation();
+        this.arenaStarted = false;
+        this.resultsShown = false;
+        state.phase = 'waiting';
+        state.hostSessionId = 'local';
+        state.lobbyName = 'Android lobby';
+        this.setAndroidLayout(false);
+        this.showWaitingLobby(state);
+        const menuControls = this.menuElements.filter(element => element instanceof Phaser.GameObjects.Rectangle && element.input?.enabled);
+        check(menuControls.every(control => control.getBounds().width >= 48 && control.getBounds().height >= 48),
+          'Landscape lobby controls retain 48 dp hit regions instead of shrinking');
+        check(menuControls.every((control, index) => menuControls.slice(index + 1).every(other =>
+          !Phaser.Geom.Intersects.RectangleToRectangle(control.getBounds(), other.getBounds()))),
+          'Lobby controls do not overlap in the scrollable layout');
+        check(!this.input.manager.touch.capture, 'Menus allow native touch scrolling instead of capturing it');
+        const scroll = document.getElementById('android-scroll');
+        scroll.scrollTop = 120;
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        check(Math.abs(this.scale.canvasBounds.top - this.game.canvas.getBoundingClientRect().top) < 1,
+          'Scrolling keeps Phaser hit coordinates aligned with the displayed canvas');
+        const viewport = document.getElementById('android-viewport');
+        viewport.style.height = '175px';
+        for (const gameName of [false, true]) {
+          this.createNameInput('Keyboard check', gameName);
+          scroll.scrollTo(0, 0);
+          window.dispatchEvent(new Event('resize'));
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          const inputBounds = this.nameInputEl.getBoundingClientRect();
+          const viewportBounds = viewport.getBoundingClientRect();
+          check(inputBounds.top >= viewportBounds.top && inputBounds.bottom <= viewportBounds.bottom,
+            `${gameName ? 'Game' : 'Player'} name stays fully visible in a keyboard-sized viewport`);
+          this.removeNameInput();
+        }
+        viewport.style.height = '';
+        scroll.scrollTo(0, 0);
+        let taps = 0;
+        const control = this.addButton(100, 700, 80, 24, 'Test', () => taps++);
+        const touch = { id: 1, x: control.x, y: control.y, downX: control.x, downY: control.y,
+          wasTouch: true, wasCanceled: false, event: { touches: [1] } };
+        this.handlePointerDown(touch);
+        control.emit('pointerup', touch);
+        touch.event.touches = [];
+        this.finishTouch(touch, false);
+        check(taps === 1, 'A completed menu touch activates exactly once');
+        touch.event.touches = [1];
+        this.handlePointerDown(touch);
+        touch.wasCanceled = true;
+        control.emit('pointerup', touch);
+        touch.event.touches = [];
+        this.finishTouch(touch, true);
+        check(taps === 1, 'Cancelled menu touches cannot activate a control');
+
+        const originalRoom = this.room;
+        const recovered = { ...originalRoom };
+        let reconnects = 0;
+        this.client = { reconnect: async () => { reconnects++; return recovered; } };
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await Promise.all([this.reconnectToRoom(originalRoom), this.reconnectToRoom(originalRoom)]);
+        check(reconnects === 1 && this.room === recovered && this.room.sessionId === 'local',
+          'Reconnect is single-flight and recovers the existing participant');
+        const realNow = Date.now;
+        let now = realNow();
+        this.playerName = 'Saved Android name';
+        this.client = { reconnect: async () => { now += 30000; throw new Error('Session expired'); } };
+        Date.now = () => now;
+        try {
+          await this.reconnectToRoom(recovered);
+        } finally {
+          Date.now = realNow;
+        }
+        check(!this.room && this.playerName === 'Saved Android name' && this.finalMenuMessage.includes('Reconnection failed'),
+          'Expired reconnect returns to an explained menu without a new join or lost name');
+        document.getElementById('result').textContent = `PASS\n${checks.join('\n')}`;
+        window.androidChecks = { passed: true, checks };
+      } catch (error) {
+        document.getElementById('result').textContent = `FAIL: ${error.stack}`;
+        window.androidChecks = {
+          passed: false, error: String(error), checks,
+          canvas: { width: this.scale.width, height: this.scale.height },
+          parent: { width: this.scale.parentSize.width, height: this.scale.parentSize.height },
+          container: {
+            width: document.getElementById('game-container').clientWidth,
+            height: document.getElementById('game-container').clientHeight
+          }
+        };
+      }
+    }
+  }
+  new Phaser.Game({
+    type: Phaser.CANVAS, parent: 'game-container', width: 800, height: 760,
+    input: { touch: true },
+    scale: { mode: Phaser.Scale.RESIZE }, scene: [AndroidChecks]
+  });
+</script>
+</html>

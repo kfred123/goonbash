@@ -1,0 +1,89 @@
+apply plugin: 'com.android.application'
+
+def releaseVariables = [
+    'GOONBASH_UPLOAD_KEYSTORE', 'GOONBASH_UPLOAD_KEY_ALIAS',
+    'GOONBASH_UPLOAD_STORE_PASSWORD', 'GOONBASH_UPLOAD_KEY_PASSWORD',
+    'GOONBASH_VERSION_CODE', 'GOONBASH_VERSION_NAME'
+]
+def releaseConfigured = releaseVariables.every { System.getenv(it)?.trim() }
+def uploadStore = System.getenv('GOONBASH_UPLOAD_KEYSTORE') ? file(System.getenv('GOONBASH_UPLOAD_KEYSTORE')).canonicalFile : null
+def configuredVersionCode = System.getenv('GOONBASH_VERSION_CODE') ?: '1'
+if (!configuredVersionCode.isInteger() || configuredVersionCode.toInteger() < 1 || configuredVersionCode.toInteger() > 2100000000) {
+    throw new GradleException('GOONBASH_VERSION_CODE must be an integer between 1 and 2100000000')
+}
+def validateRelease = tasks.register('validateGoonBashRelease') {
+    doLast {
+        def missing = releaseVariables.findAll { !System.getenv(it)?.trim() }
+        if (!missing.isEmpty()) throw new GradleException("Release configuration is missing: ${missing.join(', ')}")
+        if (!uploadStore.isFile() || uploadStore.toPath().startsWith(rootProject.projectDir.parentFile.canonicalFile.toPath())) {
+            throw new GradleException('GOONBASH_UPLOAD_KEYSTORE must be an existing keystore outside the repository and its build outputs')
+        }
+    }
+}
+tasks.configureEach {
+    if (name == 'preReleaseBuild' || name == 'validateSigningRelease') dependsOn(validateRelease)
+}
+
+android {
+    namespace = "com.goonbash.game"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.goonbash.game"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode configuredVersionCode.toInteger()
+        versionName System.getenv('GOONBASH_VERSION_NAME')?.trim() ?: "1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        release {
+            if (releaseConfigured) {
+                storeFile uploadStore
+                storePassword System.getenv('GOONBASH_UPLOAD_STORE_PASSWORD')
+                keyAlias System.getenv('GOONBASH_UPLOAD_KEY_ALIAS')
+                keyPassword System.getenv('GOONBASH_UPLOAD_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
