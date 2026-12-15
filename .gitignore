@@ -43,3 +43,8 @@ Thumbs.db
 
 # Temp files (openspec)
 temp_*.json
+
+# Android signing credentials
+*.jks
+*.keystore
+keystore.properties

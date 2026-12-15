@@ -1,0 +1,166 @@
+name: Android Beta APK
+
+# Builds the Android app in parallel to the Render test deployment (same
+# triggers) and publishes it as the "beta" prerelease. The APK talks to the
+# shared Render test backend. The newest run wins: queued runs replace older
+# pending ones, and a running publish is never interrupted.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+  push:
+    branches: [main]
+
+concurrency:
+  group: android-beta-apk
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  BUILD_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+jobs:
+  build:
+    name: Build unsigned APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_SHA }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web assets and sync Android project
+        env:
+          VITE_BACKEND_HTTP_URL: https://goonbash-backend-test.onrender.com
+          VITE_BACKEND_WS_URL: wss://goonbash-backend-test.onrender.com
+        run: npm run android:sync
+
+      - name: Build unsigned release APK
+        env:
+          GOONBASH_UNSIGNED_RELEASE: 'true'
+          GOONBASH_VERSION_CODE: ${{ github.run_number }}
+          GOONBASH_VERSION_NAME: beta-${{ github.run_number }}
+        run: node scripts/android-build.mjs assembleRelease
+
+      - name: Save unsigned APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-apk
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: Sign APK
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android build tools
+        run: sdkmanager "build-tools;36.0.0"
+
+      - name: Download unsigned APK
+        uses: actions/download-artifact@v4
+        with:
+          name: unsigned-apk
+          path: ${{ runner.temp }}/apk
+
+      - name: Align and sign APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing-key.jks"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$BUILD_TOOLS/zipalign" -f -p 4 \
+            "$RUNNER_TEMP/apk/app-release-unsigned.apk" \
+            "$RUNNER_TEMP/aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/signing-key.jks" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out "$RUNNER_TEMP/goonbash-beta.apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$RUNNER_TEMP/signing-key.jks"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/goonbash-beta.apk"
+
+      - name: Save signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: goonbash-apk-${{ env.BUILD_SHA }}
+          path: ${{ runner.temp }}/goonbash-beta.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Update current beta
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed APK
+        uses: actions/download-artifact@v4
+        with:
+          name: goonbash-apk-${{ env.BUILD_SHA }}
+          path: ${{ runner.temp }}/beta
+
+      - name: Publish current beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BUILD_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          NOTES="$RUNNER_TEMP/beta-notes.md"
+          UPDATED_AT="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          TITLE="Aktuelle Beta (Stand: $UPDATED_AT)"
+          SOURCE="Branch: \`$BUILD_BRANCH\`"
+          if [ -n "$PR_NUMBER" ]; then SOURCE="$SOURCE (PR #$PR_NUMBER)"; fi
+          printf 'Signierte APK zum direkten Installieren auf Android. Verbindet sich mit dem Render-Testbackend.\n\nAktualisiert: `%s`\n\n%s\n\nCommit: `%s`\n\nVersion: `beta-%s`\n\n[Build ansehen](%s)\n' \
+            "$UPDATED_AT" "$SOURCE" "$BUILD_SHA" "${{ github.run_number }}" "$BUILD_URL" > "$NOTES"
+          RELEASE_ID="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == "beta") | .id')"
+          if [ -z "$RELEASE_ID" ]; then
+            gh release create beta "$RUNNER_TEMP/beta/goonbash-beta.apk" \
+              --target "$BUILD_SHA" --title "$TITLE" \
+              --prerelease --latest=false --notes-file "$NOTES"
+          else
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/beta" \
+              -f sha="$BUILD_SHA" -F force=true
+            gh release upload beta "$RUNNER_TEMP/beta/goonbash-beta.apk" --clobber
+            gh release edit beta --title "$TITLE" \
+              --prerelease --latest=false --notes-file "$NOTES"
+          fi

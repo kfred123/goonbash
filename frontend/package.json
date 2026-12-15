@@ -8,8 +8,10 @@
     "dev": "vite",
     "prebuild": "npm run build --workspace=shared",
     "build": "tsc && vite build",
+    "prebuild:android": "npm run build --workspace=shared",
+    "build:android": "tsc && vite build --mode android",
     "preview": "vite preview",
-    "test": "tsx --test src/lobbyPresentation.test.ts src/matchResults.test.ts src/nameFormatter.test.ts src/abilityControls.test.ts src/weaponTargeting.test.ts src/baseCannonVisuals.test.ts src/towerCannonVisuals.test.ts src/workshopHealerVisuals.test.ts src/roleTankVisuals.test.ts src/minionBeetleVisuals.test.ts src/visionPresentation.test.ts src/respawnPresentation.test.ts src/cameraZoom.test.ts src/barricadeVisuals.test.ts src/reconnectAttempt.test.ts"
+    "test": "tsx --test src/lobbyPresentation.test.ts src/matchResults.test.ts src/nameFormatter.test.ts src/abilityControls.test.ts src/weaponTargeting.test.ts src/baseCannonVisuals.test.ts src/towerCannonVisuals.test.ts src/workshopHealerVisuals.test.ts src/roleTankVisuals.test.ts src/minionBeetleVisuals.test.ts src/visionPresentation.test.ts src/respawnPresentation.test.ts src/cameraZoom.test.ts src/barricadeVisuals.test.ts src/reconnectAttempt.test.ts src/backendEndpoints.test.ts"
   },
   "devDependencies": {
     "tsx": "^4.23.15",
@@ -17,6 +19,8 @@
     "vite": "^5.4.0"
   },
   "dependencies": {
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.3",
     "colyseus.js": "0.15.9",
     "phaser": "^3.88.2",
     "shared": "*"

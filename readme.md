@@ -353,6 +353,9 @@ Phaser-Arenarenderer nach `npm run dev --workspace=frontend`.
 
 ## Technical Goals
 
+Android shell build and installation instructions are in [ANDROID.md](ANDROID.md).
+The touch-first Android release is tracked in `openspec/changes/add-android-version`.
+
 - **Multiplayer**: Real-time synchronization for competitive play.
 - **Cross-Platform**: Seamless play on both **Web Browsers** and **Mobile Devices**.
 - **Aesthetic**: Vibrant, "Comic-style" 2D or stylized 3D graphics with high-impact visual effects.
