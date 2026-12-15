@@ -6,6 +6,8 @@ def releaseVariables = [
     'GOONBASH_VERSION_CODE', 'GOONBASH_VERSION_NAME'
 ]
 def releaseConfigured = releaseVariables.every { System.getenv(it)?.trim() }
+// CI builds an unsigned release and signs it in a separate job without exposing keys to the build.
+def unsignedRelease = System.getenv('GOONBASH_UNSIGNED_RELEASE') == 'true'
 def uploadStore = System.getenv('GOONBASH_UPLOAD_KEYSTORE') ? file(System.getenv('GOONBASH_UPLOAD_KEYSTORE')).canonicalFile : null
 def configuredVersionCode = System.getenv('GOONBASH_VERSION_CODE') ?: '1'
 if (!configuredVersionCode.isInteger() || configuredVersionCode.toInteger() < 1 || configuredVersionCode.toInteger() > 2100000000) {
@@ -13,8 +15,10 @@ if (!configuredVersionCode.isInteger() || configuredVersionCode.toInteger() < 1 
 }
 def validateRelease = tasks.register('validateGoonBashRelease') {
     doLast {
-        def missing = releaseVariables.findAll { !System.getenv(it)?.trim() }
+        def required = unsignedRelease ? ['GOONBASH_VERSION_CODE', 'GOONBASH_VERSION_NAME'] : releaseVariables
+        def missing = required.findAll { !System.getenv(it)?.trim() }
         if (!missing.isEmpty()) throw new GradleException("Release configuration is missing: ${missing.join(', ')}")
+        if (unsignedRelease) return
         if (!uploadStore.isFile() || uploadStore.toPath().startsWith(rootProject.projectDir.parentFile.canonicalFile.toPath())) {
             throw new GradleException('GOONBASH_UPLOAD_KEYSTORE must be an existing keystore outside the repository and its build outputs')
         }
@@ -52,7 +56,7 @@ android {
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            signingConfig unsignedRelease ? null : signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

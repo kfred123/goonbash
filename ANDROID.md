@@ -58,6 +58,19 @@ assembly against stale or browser-only assets. The normal browser commands
 (`npm run dev --workspace=frontend` and `npm run build --workspace=frontend`)
 keep their existing local endpoint defaults.
 
+## Beta APK (CI)
+
+`.github/workflows/android-beta-apk.yml` runs on the same triggers as the
+Render test deployment (every pull request push and every push to `main`).
+It builds an unsigned release APK against the Render test backend
+(`GOONBASH_UNSIGNED_RELEASE=true`), signs it in a separate job with the
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`
+and `ANDROID_KEY_PASSWORD` secrets, and replaces the `goonbash-beta.apk` asset
+of the `beta` prerelease on GitHub. The version code is the workflow run
+number, so newer betas install over older ones. Like the shared test server,
+the beta always reflects the most recently pushed commit. This beta key is not
+the Play upload key.
+
 ## Touch presentation
 
 Android menus scroll in the usable landscape area rather than reducing controls
