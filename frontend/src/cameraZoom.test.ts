@@ -59,6 +59,17 @@ test('a single touch becomes an arena command only on release', () => {
   assert.equal(input.end(1, false, 0), false);
 });
 
+test('scrolling a menu cancels the pending button touch', () => {
+  const input = new TouchZoomController();
+  input.start(1, { x: 200, y: 200 }, false, 1, 1);
+  assert.equal(input.canTap(1), true);
+
+  input.reset();
+
+  assert.equal(input.canTap(1), false);
+  assert.equal(input.end(1, false, 0), false);
+});
+
 test('a pinch never produces a tap and stays suppressed until every finger lifts', () => {
   const input = new TouchZoomController();
   input.start(1, { x: 200, y: 200 }, true, 1, 1);

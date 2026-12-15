@@ -23,7 +23,7 @@ function secureEndpoint(value: string | undefined, protocol: 'https:' | 'wss:', 
   if (url.protocol !== protocol || loopback || url.username || url.password || url.search || url.hash) {
     throw new Error(`${label} must use ${protocol} with a device-accessible host and no credentials, query or fragment`);
   }
-  return value.trim().replace(/\/+$/, '');
+  return url.toString().replace(/\/+$/, '');
 }
 
 export function resolveBackendEndpoints(

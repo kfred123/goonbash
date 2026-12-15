@@ -195,7 +195,10 @@ export class GameScene extends Phaser.Scene {
     this.viewportHeight = this.scale.height;
     const androidScroll = isAndroid ? document.getElementById('android-scroll') : null;
     if (isAndroid && !androidScroll) throw new Error('Android scroll viewport is not initialized');
-    const updateAndroidBounds = () => this.scale.updateBounds();
+    const updateAndroidBounds = () => {
+      this.scale.updateBounds();
+      this.touchZoom.reset();
+    };
     androidScroll?.addEventListener('scroll', updateAndroidBounds);
     const touch = this.input.manager.touch;
     const previousTouchCapture = touch?.capture;
@@ -1043,7 +1046,9 @@ export class GameScene extends Phaser.Scene {
           heading.width / 2 - 28, heading.height / 2 - 24, 56, 48
         ), Phaser.Geom.Rectangle.Contains);
         heading.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-          if (!pointer.wasCanceled && this.touchZoom.canTap(pointer.id)) {
+          const hitBounds = new Phaser.Geom.Rectangle(heading.x - 28, heading.y - 24, 56, 48);
+          if (!pointer.wasCanceled && this.touchZoom.canTap(pointer.id) &&
+            hitBounds.contains(pointer.downX, pointer.downY)) {
             this.resultSorts[team] = nextMatchResultsSort(this.resultSorts[team], stat);
             this.showMatchResults(this.room.state);
           }
@@ -1176,6 +1181,7 @@ export class GameScene extends Phaser.Scene {
 
     this.addButton(730, 30, 130, 34, 'LEAVE GAME', () => this.backToMainMenu());
     this.addButton(265, isAndroid ? 584 : 542, 190, 38, myTank?.ready ? 'Nicht bereit' : 'Bereit', () => {
+      if (this.botDraft) return;
       if (getLobbyControls(state, this.room.sessionId).canReady && myTank) {
         this.lobbyError = '';
         this.room.send('set_ready', !myTank.ready);
@@ -1183,6 +1189,7 @@ export class GameScene extends Phaser.Scene {
     }, controls.canReady);
     if (controls.isHost) {
       this.addButton(535, isAndroid ? 584 : 542, 190, 38, 'START GAME', () => {
+        if (this.botDraft) return;
         if (getLobbyControls(state, this.room.sessionId).canStart) {
           this.lobbyError = '';
           this.room.send('start_game');

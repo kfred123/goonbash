@@ -16,6 +16,9 @@ test('Android uses explicit secure endpoints, not the WebView origin', () => {
   assert.deepEqual(resolveBackendEndpoints({
     VITE_BACKEND_HTTP_URL: 'https://api.example/', VITE_BACKEND_WS_URL: 'wss://api.example/'
   }, local, true), { http: 'https://api.example', ws: 'wss://api.example' });
+  assert.deepEqual(resolveBackendEndpoints({
+    VITE_BACKEND_HTTP_URL: 'https:api.example', VITE_BACKEND_WS_URL: 'wss:/api.example'
+  }, local, true), { http: 'https://api.example', ws: 'wss://api.example' });
 });
 
 test('Android rejects missing, malformed, loopback and cleartext endpoints', () => {
