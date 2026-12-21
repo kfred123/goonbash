@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test, type TestContext } from "node:test";
 import type { Client } from "colyseus";
-import { LOBBY_ACTION_ERROR, type MatchPhase } from "shared";
+import { LOBBY_ACTION_ERROR, resolveRoleStats, type MatchPhase } from "shared";
 import { lobbyRegistry } from "../lobbies/LobbyRegistry.js";
 import { GameRoom } from "./GameRoom.js";
 
@@ -135,6 +135,50 @@ test("bot team changes reject unauthorized, malformed, missing and late requests
   assert.equal(messages.filter(message => message.type === LOBBY_ACTION_ERROR).length, invalid.length + 5);
   send(1, "change_bot_team", { botId: bot.id, team: "blue" });
   assert.equal(bot.team, "blue");
+});
+
+test("host changes one bot setting without replacing it and starts with its selected role", t => {
+  const { room, lobby, send, readyAll, advance } = setup(t, 1);
+  send(0, "add_bot", { team: "blue", role: "tank", difficulty: "medium" });
+  const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
+  const original = [bot.id, bot.name, bot.team, bot.ready];
+  readyAll();
+  send(0, "change_bot_settings", { botId: bot.id, role: "scout" });
+  send(0, "change_bot_settings", { botId: bot.id, difficulty: "hard" });
+  send(0, "change_bot_settings", { botId: bot.id, difficulty: "hard" });
+  assert.deepEqual([bot.id, bot.name, bot.team, bot.ready], original);
+  assert.deepEqual([bot.role, bot.botDifficulty], ["scout", "hard"]);
+  assert.equal(room.state.tanks.get(bot.id), bot);
+  assert.equal(lobbyRegistry.get(lobby.id)?.players, 2);
+  send(0, "start_game");
+  for (let i = 0; i < 5; i++) advance(1000);
+  assert.equal(room.state.phase, "started");
+  assert.equal(bot.maxHp, resolveRoleStats("scout").maxHp);
+  assert.deepEqual([bot.id, bot.name, bot.team, bot.ready, bot.botDifficulty], [...original, "hard"]);
+  assert.equal(lobbyRegistry.get(lobby.id)?.players, 2);
+});
+
+test("bot settings reject invalid, unauthorized, missing and late requests", async t => {
+  const { room, clients, messages, send } = setup(t);
+  send(0, "add_bot", { team: "red", role: "tank", difficulty: "medium" });
+  const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
+  const invalid: unknown[] = [null, [], {}, { botId: 1, role: "scout" }, { botId: "missing", role: "scout" },
+    { botId: clients[1].id, role: "scout" }, { botId: bot.id, role: "invalid" },
+    { botId: bot.id, difficulty: "invalid" }, { botId: bot.id, role: "scout", difficulty: "hard" },
+    { botId: bot.id, role: "scout", extra: true }];
+  for (const payload of invalid) send(0, "change_bot_settings", payload);
+  send(1, "change_bot_settings", { botId: bot.id, role: "scout" });
+  for (const phase of ["countdown", "started", "ended"] satisfies MatchPhase[]) {
+    room.state.phase = phase;
+    send(0, "change_bot_settings", { botId: bot.id, difficulty: "hard" });
+  }
+  room.state.phase = "waiting";
+  await room.onLeave(clients[0], true);
+  send(0, "change_bot_settings", { botId: bot.id, role: "scout" });
+  assert.deepEqual([bot.role, bot.botDifficulty], ["tank", "medium"]);
+  assert.equal(messages.filter(message => message.type === LOBBY_ACTION_ERROR).length, invalid.length + 5);
+  send(1, "change_bot_settings", { botId: bot.id, role: "scout" });
+  assert.equal(bot.role, "scout");
 });
 
 test("bots use validated commands and role abilities during the room simulation", t => {

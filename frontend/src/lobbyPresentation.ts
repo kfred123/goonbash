@@ -4,18 +4,16 @@ import type { BotDifficulty, GameState, LobbyTeam, Role } from "shared";
 export const LOBBY_CAPACITY = 10;
 export const BOT_DIFFICULTIES: readonly BotDifficulty[] = ["easy", "medium", "hard"];
 
-export interface BotDraft {
-  team: LobbyTeam;
-  role: Role;
-  difficulty: BotDifficulty;
+export function getBotAddRequest(state: GameState, sessionId: string, team: LobbyTeam) {
+  return canManageBots(state, sessionId) && state.tanks.size < LOBBY_CAPACITY
+    ? { team, role: "tank" as const, difficulty: "medium" as const } : null;
 }
 
-export function newBotDraft(team: LobbyTeam): BotDraft {
-  return { team, role: "damagedealer", difficulty: "medium" };
-}
+export type BotSetting = { role: Role } | { difficulty: BotDifficulty };
 
-export function getBotAddRequest(state: GameState, sessionId: string, draft: BotDraft) {
-  return canManageBots(state, sessionId) && state.tanks.size < LOBBY_CAPACITY ? { ...draft } : null;
+export function getBotSettingsRequest(state: GameState, sessionId: string, botId: string, setting: BotSetting) {
+  const bot = state.tanks.get(botId);
+  return canManageBots(state, sessionId) && bot?.controllerType === "bot" ? { botId, ...setting } : null;
 }
 
 export function getBotMoveRequest(state: GameState, sessionId: string, botId: string) {
