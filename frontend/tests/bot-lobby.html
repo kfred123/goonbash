@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Bot lobby acceptance</title>
+<pre id="result">Running...</pre>
+<div id="game-container"></div>
+<script type="module">
+  import Phaser from 'phaser';
+  import { Capacitor } from '@capacitor/core';
+  import { App } from '@capacitor/app';
+  import { GameState, Tank } from 'shared';
+  const android = new URLSearchParams(location.search).has('android');
+  if (android) {
+    Capacitor.getPlatform = () => 'android';
+    App.addListener = async () => ({ remove: async () => {} });
+    const { initAndroidViewport } = await import('../src/androidPresentation.ts');
+    initAndroidViewport();
+  }
+  const { GameScene } = await import('../src/GameScene.ts');
+  const checks = [];
+  function check(condition, label) {
+    if (!condition) throw new Error(label);
+    checks.push(label);
+  }
+  class BotLobbyChecks extends GameScene {
+    showMainMenu() {}
+    update() {}
+    create() {
+      super.create();
+      try {
+        const state = new GameState();
+        state.hostSessionId = 'host';
+        state.tanks.set('host', Object.assign(new Tank(), { id: 'host', team: 'blue', ready: true }));
+        const requests = [];
+        this.room = { state, sessionId: 'host', send: (...args) => requests.push(args), removeAllListeners() {}, leave: async () => {} };
+        const controls = label => this.menuElements.filter(element => element.type === 'Rectangle' && element.input?.enabled &&
+          this.menuElements.some(caption => caption.type === 'Text' && caption.text === label && caption.x === element.x && caption.y === element.y));
+        let nextTouch = 1;
+        const click = control => {
+          check(!!control, 'Control exists');
+          if (!android) control.emit('pointerdown');
+          else {
+            const pointer = { id: nextTouch++, x: control.x, y: control.y, downX: control.x, downY: control.y, wasTouch: true, wasCanceled: false };
+            this.touchZoom.start(pointer.id, pointer, false, 1, 1);
+            control.emit('pointerup', pointer);
+            this.touchZoom.end(pointer.id, false, 0);
+          }
+        };
+        this.showWaitingLobby(state);
+        const add = controls('Hinzufuegen').sort((a, b) => a.x - b.x);
+        click(add[0]);
+        click(add[1]);
+        check(JSON.stringify(requests.slice(-2)) === JSON.stringify([
+          ['add_bot', { team: 'red', role: 'tank', difficulty: 'medium' }],
+          ['add_bot', { team: 'blue', role: 'tank', difficulty: 'medium' }]
+        ]) && state.tanks.size === 1, 'Both teams request default bots without optimistic additions');
+
+        for (let i = 0; i < 9; i++) state.tanks.set(`bot${i}`, Object.assign(new Tank(), {
+          id: `bot${i}`, name: 'W'.repeat(20), team: 'red', ready: true, controllerType: 'bot', botDifficulty: 'medium'
+        }));
+        this.showWaitingLobby(state);
+        check(controls('Hinzufuegen').length === 0 &&
+          this.menuElements.some(element => element.type === 'Text' && element.text.includes('Lobby is full')),
+        'Full lobby disables both add controls and explains why');
+        this.lobbyError = 'The lobby is full.';
+        this.showWaitingLobby(state);
+        check(this.menuElements.some(element => element.type === 'Text' && element.text === 'The lobby is full.') &&
+          state.tanks.size === 10, 'A server rejection remains visible without fabricating a roster change');
+        this.lobbyError = '';
+        this.showWaitingLobby(state);
+        const pageSize = android ? 1 : 2;
+        for (let offset = 0; offset <= 9 - pageSize; offset++) {
+          check(this.rosterOffsets.red === offset, 'Every roster page is reachable');
+          check(controls('medium v').length === pageSize && controls('Tank v').length === pageSize &&
+            controls('Team wechseln').length === pageSize && controls('Entfernen').length === pageSize,
+          'Each visible bot has both dropdowns and existing actions');
+          const rectangles = this.menuElements.filter(element => element.type === 'Rectangle' && element.input?.enabled);
+          check(rectangles.every((a, i) => rectangles.slice(i + 1).every(b =>
+            !Phaser.Geom.Intersects.RectangleToRectangle(a.getBounds(), b.getBounds()))),
+          'Visible controls do not overlap');
+          const names = this.menuElements.filter(element => element.type === 'Text' && element.text.startsWith('WWW'));
+          check(names.every(name => name.getBounds().right < this.viewportX(220 + 94)), 'Long names fit before readiness');
+          if (offset < 9 - pageSize) click(controls('DOWN')[0]);
+        }
+        click(controls('medium v')[0]);
+        check(['easy', 'medium', 'hard'].every(label => controls(label).length === 1), 'Difficulty menu exposes every option');
+        const options = ['easy', 'medium', 'hard'].map(label => controls(label)[0]);
+        check(options.every((a, i) => (!android || (a.getBounds().width >= 48 && a.getBounds().height >= 48)) &&
+          options.slice(i + 1).every(b => !Phaser.Geom.Intersects.RectangleToRectangle(a.getBounds(), b.getBounds()))),
+        'Dropdown options have separate usable hit regions');
+        click(controls('hard')[0]);
+        check(requests.at(-1)[0] === 'change_bot_settings' && requests.at(-1)[1].difficulty === 'hard',
+          'Difficulty dropdown sends one setting');
+        check(controls('medium v').length === pageSize, 'Pending setting does not change confirmed label');
+        const selected = requests.at(-1)[1].botId;
+        state.tanks.get(selected).botDifficulty = 'hard';
+        this.showWaitingLobby(state);
+        check(controls('hard v').length === 1, 'Confirmed setting updates the label');
+        click(controls('Tank v')[0]);
+        check(['Healer', 'Tank', 'Damagedealer', 'Scout'].every(label => controls(label).length === 1), 'Role menu exposes every option');
+        click(controls('Scout')[0]);
+        check(requests.at(-1)[1].role === 'scout' && state.tanks.get(selected).role === 'tank',
+          'Role dropdown sends one setting without optimistic mutation');
+        click(controls('Tank v')[0]);
+        this.input.keyboard.emit('keydown-ESC', { key: 'Escape' });
+        check(!this.botDropdown && controls('Tank v').length === pageSize, 'Escape dismisses without changing settings');
+        click(controls('Tank v')[0]);
+        state.tanks.delete(selected);
+        this.showWaitingLobby(state);
+        check(!this.botDropdown, 'Removing a target closes its dropdown');
+        state.tanks.set(selected, Object.assign(new Tank(), { id: selected, team: 'red', controllerType: 'bot', botDifficulty: 'hard' }));
+        this.showWaitingLobby(state);
+        click(controls('Tank v')[0]);
+        state.phase = 'countdown';
+        this.showWaitingLobby(state);
+        check(!this.botDropdown && controls('Tank v').length === 0, 'Countdown closes dropdown and removes controls');
+        state.phase = 'waiting';
+        this.showWaitingLobby(state);
+        click(controls('Tank v')[0]);
+        state.hostSessionId = 'other';
+        this.showWaitingLobby(state);
+        check(!this.botDropdown && controls('Tank v').length === 0, 'Authority loss closes dropdown and removes controls');
+        window.botLobbyChecks = { passed: true, checks };
+        document.getElementById('result').textContent = `PASS (${checks.length})`;
+      } catch (error) {
+        window.botLobbyChecks = { passed: false, error: String(error), checks };
+        document.getElementById('result').textContent = `FAIL: ${error.stack}`;
+        console.error(error);
+      }
+    }
+  }
+  window.botLobbyGame = new Phaser.Game({ type: Phaser.CANVAS, width: 800, height: android ? 760 : 600, parent: 'game-container', scene: [BotLobbyChecks], audio: { noAudio: true } });
+</script>
+</html>

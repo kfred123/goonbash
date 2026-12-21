@@ -160,27 +160,16 @@
           !Phaser.Geom.Intersects.RectangleToRectangle(control.getBounds(), other.getBounds()))),
           'Lobby controls do not overlap in the scrollable layout');
         check(!this.input.manager.touch.capture, 'Menus allow native touch scrolling instead of capturing it');
-        for (const tank of state.tanks.values()) tank.ready = true;
-        this.botDraft = { team: 'red', role: 'damagedealer', difficulty: 'medium' };
+        const bot = Object.assign(new Tank(), { id: 'bot', name: 'Bot', team: 'red', controllerType: 'bot', botDifficulty: 'medium' });
+        state.tanks.clear();
+        state.tanks.set('local', local);
+        state.tanks.set('bot', bot);
+        this.botDropdown = { botId: 'bot', field: 'role' };
         this.showWaitingLobby(state);
-        const findControlForLabel = label => {
-          const text = this.menuElements.find(element =>
-            element instanceof Phaser.GameObjects.Text && element.text === label);
-          return this.menuElements.find(element => element instanceof Phaser.GameObjects.Rectangle &&
-            element.input?.enabled && Math.abs(element.x - text.x) < 1 && Math.abs(element.y - text.y) < 1);
-        };
-        const exposedReady = findControlForLabel('Nicht bereit');
-        const exposedStart = findControlForLabel('START GAME');
         const beforeDialogActions = requests.length;
-        for (const [id, control] of [[23, exposedReady], [24, exposedStart]]) {
-          const pointer = { id, wasTouch: true, wasCanceled: false, downX: control.x, downY: control.y + 20 };
-          this.touchZoom.start(id, pointer, false, 1, 1);
-          control.emit('pointerup', pointer);
-          this.touchZoom.end(id, false, 0);
-        }
-        check(requests.length === beforeDialogActions,
-          "Ready and Start taps in the bot dialog's exposed backdrop strip are ignored");
-        this.botDraft = null;
+        this.handleAndroidBack();
+        check(this.botDropdown === null && requests.length === beforeDialogActions,
+          'Android Back dismisses a bot dropdown without sending a request');
         this.showWaitingLobby(state);
         const scroll = document.getElementById('android-scroll');
         this.touchZoom.start(22, { x: 400, y: 400 }, false, 1, 1);

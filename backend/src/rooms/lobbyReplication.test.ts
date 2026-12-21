@@ -68,6 +68,32 @@ test("live named lobbies synchronize readiness, full countdown, rejected joins a
   const listings = async () => (await (await fetch(`${baseUrl}/lobbies`)).json() as { lobbies: LobbyInfo[] }).lobbies;
 
   {
+    const { lobby, host, peer } = await create();
+    const errors: string[] = [];
+    peer.onMessage(LOBBY_ACTION_ERROR, error => errors.push(error.message));
+    host.send("add_bot", { team: "red", role: "tank", difficulty: "medium" });
+    await until(() => [host, peer].every(room => room.state.tanks.size === 3), "default bot visible");
+    const bot = [...host.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
+    peer.send("change_bot_settings", { botId: bot.id, role: "scout" });
+    await until(() => errors.length === 1, "peer settings rejected");
+    host.send("change_bot_settings", { botId: bot.id, role: "scout" });
+    host.send("change_bot_settings", { botId: bot.id, difficulty: "hard" });
+    await until(() => [host, peer].every(room => room.state.tanks.get(bot.id)?.role === "scout"
+      && room.state.tanks.get(bot.id)?.botDifficulty === "hard"), "bot settings replicated");
+    host.send("change_bot_team", { botId: bot.id, team: "blue" });
+    await until(() => [host, peer].every(room => room.state.tanks.get(bot.id)?.team === "blue"), "bot move replicated");
+    await leave(host);
+    await until(() => peer.state.hostSessionId === peer.sessionId, "host succession");
+    peer.send("change_bot_settings", { botId: bot.id, difficulty: "easy" });
+    await until(() => peer.state.tanks.get(bot.id)?.botDifficulty === "easy", "new host changes settings");
+    peer.send("remove_bot", bot.id);
+    await until(() => !peer.state.tanks.has(bot.id), "new host removes bot");
+    assert.equal(lobbyRegistry.get(lobby.id)?.players, 1);
+    await leave(peer);
+    await until(() => !lobbyRegistry.get(lobby.id), "succession lobby removed");
+  }
+
+  {
     const { lobby, host, peer, canonical } = await create();
     host.send("add_bot", { team: "red", role: "healer", difficulty: "easy" });
     host.send("add_bot", { team: "blue", role: "scout", difficulty: "hard" });

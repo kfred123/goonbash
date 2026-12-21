@@ -192,6 +192,23 @@ export class GameRoom extends Room<GameState> {
       bot.team = payload.team;
       stats.team = payload.team;
     });
+    this.onMessage("change_bot_settings", (client, payload: unknown) => {
+      const host = this.state.tanks.get(client.sessionId);
+      const settings = payload && typeof payload === "object" && !Array.isArray(payload)
+        ? payload as Record<string, unknown> : null;
+      const bot = typeof settings?.botId === "string" ? this.state.tanks.get(settings.botId) : undefined;
+      const keys = settings ? Object.keys(settings) : [];
+      const roleChange = keys.length === 2 && keys.includes("botId") && keys.includes("role") && isRole(settings?.role);
+      const difficultyChange = keys.length === 2 && keys.includes("botId") && keys.includes("difficulty") && isBotDifficulty(settings?.difficulty);
+      if (!host || host.controllerType !== "human"
+        || !canManageLobby(this.state.phase, client.sessionId, this.state.hostSessionId)
+        || !bot || bot.controllerType !== "bot" || (!roleChange && !difficultyChange)) {
+        this.rejectLobbyAction(client, "Only the host can change a valid bot setting while waiting.");
+        return;
+      }
+      if (isRole(settings?.role)) bot.role = settings.role;
+      else if (isBotDifficulty(settings?.difficulty)) bot.botDifficulty = settings.difficulty;
+    });
     this.onMessage("activate_ability", (client, payload: AbilityPayload) => {
       this.useTankAbility(this.state.tanks.get(client.sessionId), payload, error => client.send(INVALID_TARGET_MESSAGE, error));
     });
