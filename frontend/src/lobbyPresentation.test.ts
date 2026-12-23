@@ -1,7 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GameState, Tank, type MatchPhase } from "shared";
-import { BOT_DIFFICULTIES, canManageBots, getBotAddRequest, getBotMoveRequest, getBotRemoveRequest, getBotSettingsRequest, getLobbyControls } from "./lobbyPresentation.js";
+import { BOT_DIFFICULTIES, canManageBots, clampRosterOffset, getBotAddRequest, getBotDropdownBounds, getBotMoveRequest, getBotRemoveRequest, getBotSettingsRequest, getLobbyControls, getWaitingLobbyLayout } from "./lobbyPresentation.js";
+
+test("the roster stacks when narrow and leaves room to reach the footer when short", () => {
+  const wide = getWaitingLobbyLayout(1000, 720);
+  assert.equal(wide.panels.blue.y, wide.panels.red.y);
+  assert.ok(wide.panels.blue.x >= wide.panels.red.x + wide.panelWidth);
+  assert.ok(wide.pageSize > 2);
+  assert.equal(wide.scrollLimit, 0);
+
+  const narrow = getWaitingLobbyLayout(320, 420);
+  assert.equal(narrow.panels.blue.x, narrow.panels.red.x);
+  assert.ok(narrow.panels.red.x + narrow.panelWidth <= 320);
+  assert.ok(narrow.panels.blue.y >= narrow.panels.red.y + narrow.panelHeight);
+  assert.ok(narrow.footerTop - narrow.scrollLimit < 420 - narrow.scrollBarHeight);
+  assert.ok(narrow.pageSize > 0 && narrow.scrollLimit > 0);
+  assert.equal(clampRosterOffset(9, 10, wide.pageSize), 10 - wide.pageSize);
+  assert.equal(clampRosterOffset(9, 0, narrow.pageSize), 0);
+});
+
+test("a lower-right role dropdown opens upward and stays entirely inside a short viewport", () => {
+  const viewport = { width: 320, height: 260 };
+  const { x, y, menuWidth, optionHeight, step } = getBotDropdownBounds(298, 230, 4, viewport.width, viewport.height);
+  assert.ok(x + menuWidth / 2 <= viewport.width);
+  assert.ok(y - optionHeight / 2 >= 0);
+  assert.ok(y + step * 3 + optionHeight / 2 < 230);
+  assert.ok(step >= optionHeight);
+});
 
 test("bot additions target their roster with default settings and respect live host and capacity", () => {
   const state = new GameState();

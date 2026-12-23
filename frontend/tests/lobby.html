@@ -91,15 +91,23 @@
         this.showWaitingLobby(state);
         check(!this.nameInputEl, 'Entering the lobby removes stale form inputs');
         check(!!text('TEAM RED  (10)') && !!text('TEAM BLUE  (0)') && !!text('No players yet'), 'Both bounded team panels remain visible with an empty team');
-        const panels = this.menuElements.filter(element => element.type === 'Rectangle' && element.width === 350);
+        const getPanels = () => this.menuElements.filter(element => element.type === 'Rectangle' && element.depth === 3000);
+        const panels = getPanels();
         check(panels.length === 2 && panels[0].getBounds().right < panels[1].getBounds().left, 'Team panels have separate nonoverlapping bounds');
-        check(this.menuElements.filter(element => element.type === 'Graphics').length === 9, 'Ready participants have nine graphical green checkmarks');
-        const names = this.menuElements.filter(element => element.type === 'Text' && element.text.startsWith('WW'));
-        check(names.length === 10 && names.every(element => {
-          const bounds = element.getBounds();
-          return bounds.left >= panels[0].getBounds().left && bounds.right < this.viewportX(220 + 4)
-            && bounds.top > this.viewportY(155) && bounds.bottom < panels[0].getBounds().bottom;
-        }), 'Ten long names fit inside one team without overlapping roles or controls');
+        const redBounds = panels[0].getBounds();
+        const pageSize = this.waitingLayout.pageSize;
+        for (let offset = 0; offset <= 10 - pageSize; offset++) {
+          const names = this.menuElements.filter(element => element.type === 'Text' && element.text.startsWith('WW'));
+          const roles = this.menuElements.filter(element => element.type === 'Text' && element.text === 'Damagedealer');
+          const checks = this.menuElements.filter(element => element.type === 'Graphics' && element.depth === 3002);
+          check(checks.length === pageSize - Number(offset === 0), 'Every visible ready participant has a green checkmark');
+          check(names.length === pageSize && names.every((element, index) => {
+            const bounds = element.getBounds();
+            return bounds.left >= redBounds.left && bounds.right < roles[index].getBounds().left
+              && element.y === roles[index].y && bounds.bottom < redBounds.bottom;
+          }), 'Long names fit on the same row as their roles throughout the full roster');
+          if (offset < 10 - pageSize) button('DOWN').emit('pointerdown');
+        }
         check(!button('START GAME').input?.enabled, 'Host start is disabled while the host is not ready');
         button('START GAME').emit('pointerdown');
         check(commands.length === 0, 'Disabled start has no action listener');
@@ -110,7 +118,7 @@
         this.showWaitingLobby(state);
         check(button('START GAME').input.enabled && !!text('Nicht bereit'), 'Confirmed all-ready state enables host start and readiness reversal');
         check(!button('JOIN RED').input?.enabled && !button('JOIN BLUE').input?.enabled, 'Ready player team controls are visibly disabled');
-        const roleCards = this.menuElements.filter(element => element.type === 'Rectangle' && element.width === 130 && element.height === 84);
+        const roleCards = this.menuElements.filter(element => element.type === 'Rectangle' && element.width === 130 && element.height === 72);
         const before = commands.length;
         for (const control of [button('JOIN RED'), button('JOIN BLUE'), ...roleCards]) control.emit('pointerdown');
         check(commands.length === before && roleCards.every(card => !card.input?.enabled), 'Ready role/team controls cannot emit changes');
@@ -141,9 +149,11 @@
         check(!button('START GAME'), 'Non-host does not see start');
         for (const [width, height] of [[320, 240], [1200, 800], [800, 600]]) {
           this.scale.resize(width, height);
-          const currentPanels = this.menuElements.filter(element => element.type === 'Rectangle' && element.width === 350);
-          check(currentPanels.every(panel => panel.getBounds().left >= 0 && panel.getBounds().right <= width
-            && panel.getBounds().top >= 0 && panel.getBounds().bottom <= height), `Panels stay inside ${width}x${height}`);
+          const currentPanels = getPanels();
+          check(currentPanels.length === 2 && currentPanels.every(panel => panel.getBounds().left >= 0 && panel.getBounds().right <= width),
+            `Panels stay horizontally inside ${width}x${height}`);
+          check(width > 320 || currentPanels[0].getBounds().bottom < currentPanels[1].getBounds().top,
+            `Panels stack when needed at ${width}x${height}`);
         }
         for (let i = 0; i < 3; i++) {
           this.showCreateLobby();
