@@ -22,7 +22,8 @@ body.android #game-container {
 body.android-arena #android-scroll {
   overflow: hidden;
 }
-body.android-arena #game-container {
+body.android-arena #game-container,
+body.android-waiting #game-container {
   width: 100%;
 }
 body.android-arena #deployment-badge {

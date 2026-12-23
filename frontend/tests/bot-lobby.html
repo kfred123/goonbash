@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Bot lobby acceptance</title>
 <pre id="result">Running...</pre>
 <div id="game-container"></div>
@@ -32,7 +33,8 @@
         state.hostSessionId = 'host';
         state.tanks.set('host', Object.assign(new Tank(), { id: 'host', team: 'blue', ready: true }));
         const requests = [];
-        this.room = { state, sessionId: 'host', send: (...args) => requests.push(args), removeAllListeners() {}, leave: async () => {} };
+        let left = false;
+        this.room = { state, sessionId: 'host', send: (...args) => requests.push(args), removeAllListeners() {}, leave: async () => { left = true; } };
         const controls = label => this.menuElements.filter(element => element.type === 'Rectangle' && element.input?.enabled &&
           this.menuElements.some(caption => caption.type === 'Text' && caption.text === label && caption.x === element.x && caption.y === element.y));
         let nextTouch = 1;
@@ -47,7 +49,7 @@
           }
         };
         this.showWaitingLobby(state);
-        const add = controls('Hinzufuegen').sort((a, b) => a.x - b.x);
+        const add = controls('Hinzufuegen').sort((a, b) => a.y - b.y || a.x - b.x);
         click(add[0]);
         click(add[1]);
         check(JSON.stringify(requests.slice(-2)) === JSON.stringify([
@@ -68,18 +70,23 @@
           state.tanks.size === 10, 'A server rejection remains visible without fabricating a roster change');
         this.lobbyError = '';
         this.showWaitingLobby(state);
-        const pageSize = android ? 1 : 2;
+        const pageSize = this.waitingLayout.pageSize;
         for (let offset = 0; offset <= 9 - pageSize; offset++) {
           check(this.rosterOffsets.red === offset, 'Every roster page is reachable');
+          const moves = controls('>>');
+          const removals = this.menuElements.filter(element => element.name === 'Bot entfernen' && element.input?.enabled);
           check(controls('medium v').length === pageSize && controls('Tank v').length === pageSize &&
-            controls('Team wechseln').length === pageSize && controls('Entfernen').length === pageSize,
-          'Each visible bot has both dropdowns and existing actions');
+            moves.length === pageSize && removals.length === pageSize &&
+            moves.every((move, i) => move.y === removals[i].y && move.y === controls('medium v')[i].y && move.y === controls('Tank v')[i].y),
+          'Each visible bot has both dropdowns and both icon actions on one line');
           const rectangles = this.menuElements.filter(element => element.type === 'Rectangle' && element.input?.enabled);
           check(rectangles.every((a, i) => rectangles.slice(i + 1).every(b =>
             !Phaser.Geom.Intersects.RectangleToRectangle(a.getBounds(), b.getBounds()))),
           'Visible controls do not overlap');
           const names = this.menuElements.filter(element => element.type === 'Text' && element.text.startsWith('WWW'));
-          check(names.every(name => name.getBounds().right < this.viewportX(220 + 94)), 'Long names fit before readiness');
+          check(names.length === pageSize && names.every((name, i) => name.text.endsWith('...') &&
+            name.y === moves[i].y && name.getBounds().right < controls('medium v')[i].getBounds().left),
+          'Long names truncate on the same line without displacing actions');
           if (offset < 9 - pageSize) click(controls('DOWN')[0]);
         }
         click(controls('medium v')[0]);
@@ -120,6 +127,64 @@
         state.hostSessionId = 'other';
         this.showWaitingLobby(state);
         check(!this.botDropdown && controls('Tank v').length === 0, 'Authority loss closes dropdown and removes controls');
+        state.hostSessionId = 'host';
+        this.showWaitingLobby(state);
+        click(controls('>>')[0]);
+        const [, move] = requests.at(-1);
+        check(requests.at(-1)[0] === 'change_bot_team' && move.team === 'blue' && state.tanks.get(move.botId).team === 'red',
+          'Red arrow targets blue without moving the bot optimistically');
+        state.tanks.get(move.botId).team = 'blue';
+        this.showWaitingLobby(state);
+        click(controls('<<')[0]);
+        check(requests.at(-1)[0] === 'change_bot_team' && requests.at(-1)[1].team === 'red', 'Blue arrow targets red');
+        click(this.menuElements.find(element => element.name === 'Bot entfernen' && element.x > this.scale.width / 2));
+        check(requests.at(-1)[0] === 'remove_bot' && requests.at(-1)[1] === move.botId && state.tanks.has(move.botId),
+          'Trash button targets the bot and leaves the roster unchanged until synchronization');
+
+        if (android) {
+          const viewport = document.getElementById('android-viewport');
+          const scroll = document.getElementById('android-scroll');
+          viewport.style.width = '320px';
+          this.setAndroidLayout(false, 760, true);
+          check(this.scale.width === 320 && scroll.scrollWidth === scroll.clientWidth &&
+            this.waitingLayout.panels.red.x === this.waitingLayout.panels.blue.x,
+          'The native Android waiting container stacks at 320px without horizontal scrolling');
+          viewport.style.width = '';
+          this.setAndroidLayout(false, 760, true);
+        }
+
+        for (const [width, height] of [[320, 420], [800, 340]]) {
+          this.scale.resize(width, height);
+          const layout = this.waitingLayout;
+          check(width === 320 ? layout.panels.blue.y > layout.panels.red.y && layout.panels.blue.x === layout.panels.red.x
+            : layout.panels.blue.y === layout.panels.red.y && layout.panels.blue.x > layout.panels.red.x,
+          'Resize reflows the populated lobby at the width breakpoint');
+          const narrowMove = controls('>>')[0];
+          const visibleName = this.menuElements.find(element => element.type === 'Text' && element.text.startsWith('W'));
+          check(visibleName?.text.endsWith('...') && visibleName.getBounds().right < controls('medium v')[0].getBounds().left &&
+            narrowMove.getBounds().right <= width && narrowMove.getBounds().width >= 48 &&
+            controls('medium v').every(control => control.getBounds().left >= 0),
+          'Inline controls fit horizontally with touch-sized targets');
+          click(controls('Tank v')[0]);
+          check(['Healer', 'Tank', 'Damagedealer', 'Scout'].every(label =>
+            controls(label).some(control => control.depth === 3012 && control.getBounds().bottom <= height)),
+          'Role options remain on-screen after resize');
+          this.input.keyboard.emit('keydown-ESC', { key: 'Escape' });
+          while (controls('LOBBY DOWN').length) click(controls('LOBBY DOWN')[0]);
+          const ready = controls('Nicht bereit')[0];
+          check(ready.getBounds().top >= 0 && ready.getBounds().bottom < height - layout.scrollBarHeight,
+            'Vertical navigation reaches the bottom controls');
+          click(ready);
+          check(JSON.stringify(requests.at(-1)) === JSON.stringify(['set_ready', false]), 'Ready toggle still sends the authoritative request');
+          for (const tank of state.tanks.values()) tank.ready = true;
+          this.showWaitingLobby(state);
+          click(controls('START GAME')[0]);
+          check(requests.at(-1)[0] === 'start_game', 'Ready host can still start the game');
+          while (controls('LOBBY UP').length) click(controls('LOBBY UP')[0]);
+          check(controls('LEAVE GAME')[0].getBounds().top >= 0, 'Vertical navigation returns to the leave control');
+        }
+        click(controls('LEAVE GAME')[0]);
+        check(left && !this.room, 'Leave disconnects from the waiting lobby');
         window.botLobbyChecks = { passed: true, checks };
         document.getElementById('result').textContent = `PASS (${checks.length})`;
       } catch (error) {

@@ -26,7 +26,7 @@ import {
   isRole
 } from 'shared';
 import { isPreMatch, LOBBY_ACTION_ERROR, LOBBY_NAME_ERROR, normalizeLobbyName } from 'shared';
-import { BOT_DIFFICULTIES, LOBBY_CAPACITY, canManageBots, getBotAddRequest, getBotMoveRequest, getBotRemoveRequest, getBotSettingsRequest, getLobbyControls } from './lobbyPresentation.js';
+import { BOT_DIFFICULTIES, LOBBY_CAPACITY, LOBBY_ROW_HEIGHT, canManageBots, clampRosterOffset, getBotAddRequest, getBotDropdownBounds, getBotMoveRequest, getBotRemoveRequest, getBotSettingsRequest, getLobbyControls, getWaitingLobbyLayout } from './lobbyPresentation.js';
 import type { AbilityId, AbilityActivationRequest, Barricade, Base, LobbyTeam, Minion, Tank, Tower, VisionEntity, InvalidTargetMessage, MortarImpactMessage, Projectile } from 'shared';
 import { MORTAR_IMPACT_MESSAGE, mortarPointRejection } from 'shared';
 import { FogPresentation } from './FogPresentation.js';
@@ -104,6 +104,8 @@ export class GameScene extends Phaser.Scene {
   private lobbyError = '';
   private botDropdown: { botId: string; field: 'role' | 'difficulty' } | null = null;
   private rosterOffsets: Record<LobbyTeam, number> = { red: 0, blue: 0 };
+  private waitingLayout?: ReturnType<typeof getWaitingLobbyLayout>;
+  private lobbyScroll = 0;
   private playerName = '';
   private leavingRoom = false;
   private reconnecting = false;
@@ -198,6 +200,10 @@ export class GameScene extends Phaser.Scene {
     const updateAndroidBounds = () => {
       this.scale.updateBounds();
       this.touchZoom.reset();
+      if (this.waitingLayout && this.botDropdown && this.room) {
+        this.botDropdown = null;
+        this.showWaitingLobby(this.room.state);
+      }
     };
     androidScroll?.addEventListener('scroll', updateAndroidBounds);
     const touch = this.input.manager.touch;
@@ -316,9 +322,9 @@ export class GameScene extends Phaser.Scene {
     else void App.exitApp().catch(error => console.error('[GameScene] Failed to close Android app', error));
   }
 
-  private setAndroidLayout(arena: boolean, menuHeight = 760) {
+  private setAndroidLayout(arena: boolean, menuHeight = 760, waiting = false) {
     if (!isAndroid) return;
-    setAndroidPresentation(arena, menuHeight);
+    setAndroidPresentation(arena, menuHeight, waiting);
     if (this.input.manager.touch) this.input.manager.touch.capture = arena;
     const container = document.getElementById('game-container')!;
     this.scale.getParentBounds();
@@ -346,14 +352,22 @@ export class GameScene extends Phaser.Scene {
   }
 
   private readonly handleCanvasWheel = (event: WheelEvent) => {
-    if (!this.isMatchActive() && this.room && isPreMatch(this.room.state.phase) && !this.botDropdown && event.deltaY !== 0) {
-      const x = 400 + (this.scale.transformX(event.pageX) - this.scale.width / 2) / this.viewportScale();
-      const y = 300 + (this.scale.transformY(event.pageY) - this.scale.height / 2) / this.viewportScale();
-      const team = x >= 45 && x <= 395 ? 'red' : x >= 405 && x <= 755 ? 'blue' : null;
-      if (team && y >= 160 && y <= 290) {
-        this.scrollRoster(team, event.deltaY > 0 ? 1 : -1);
-        event.preventDefault();
+    if (this.waitingLayout && !this.botDropdown && !event.ctrlKey && event.deltaY !== 0) {
+      const direction = Math.sign(event.deltaY);
+      if (this.waitingLayout.scrollLimit > 0) {
+        this.scrollWaitingLobby(direction * LOBBY_ROW_HEIGHT);
+      } else {
+        const x = this.scale.transformX(event.pageX);
+        const y = this.scale.transformY(event.pageY);
+        const { panels, panelWidth, panelHeight } = this.waitingLayout;
+        const team = (['red', 'blue'] as const).find(team => {
+          const panel = panels[team];
+          return x >= panel.x && x <= panel.x + panelWidth && y >= panel.y && y <= panel.y + panelHeight;
+        });
+        if (!team) return;
+        this.scrollRoster(team, direction);
       }
+      event.preventDefault();
       return;
     }
     if (!this.isMatchActive() || event.ctrlKey || event.deltaY === 0) return;
@@ -512,6 +526,7 @@ export class GameScene extends Phaser.Scene {
     this.resultsShown = false;
     this.botDropdown = null;
     this.rosterOffsets = { red: 0, blue: 0 };
+    this.lobbyScroll = 0;
     this.resultPages = { red: 0, blue: 0 };
     this.clearArenaPresentation();
     this.room = undefined as unknown as Room<GameState>;
@@ -1091,92 +1106,116 @@ export class GameScene extends Phaser.Scene {
 
   private showWaitingLobby(state: GameState) {
     if (this.arenaStarted || !this.room) return;
-    if (!canManageBots(state, this.room.sessionId)
+    if (this.menuScreen !== 'waiting') this.setAndroidLayout(false, 760, true);
+    const managesBots = canManageBots(state, this.room.sessionId);
+    if (!managesBots
       || (this.botDropdown && state.tanks.get(this.botDropdown.botId)?.controllerType !== 'bot')) this.botDropdown = null;
     this.menuScreen = 'waiting';
-    const pageSize = isAndroid ? 1 : 2;
+    const { width, height } = this.scale;
+    const layout = getWaitingLobbyLayout(width, height);
+    const { panelWidth, panelHeight, pageSize, footerTop, scrollBarHeight, scrollLimit } = layout;
+    this.lobbyScroll = Math.min(this.lobbyScroll, scrollLimit);
     for (const team of ['red', 'blue'] as const) {
       const count = [...state.tanks.values()].filter(tank => tank.team === team).length;
-      this.rosterOffsets[team] = Phaser.Math.Clamp(this.rosterOffsets[team], 0, Math.max(0, count - pageSize));
+      this.rosterOffsets[team] = clampRosterOffset(this.rosterOffsets[team], count, pageSize);
     }
     const renderKey = JSON.stringify([
       state.lobbyName, state.phase, state.hostSessionId, state.countdownSeconds, state.countdownCancelReason,
-      this.lobbyError, this.botDropdown, this.rosterOffsets,
+      width, height, this.lobbyScroll, this.lobbyError, this.botDropdown, this.rosterOffsets,
       [...state.tanks].map(([id, tank]) => [id, tank.name, tank.team, tank.role, tank.ready, tank.controllerType, tank.botDifficulty])
     ]);
     if (this.lobbyRenderKey === renderKey) return;
     this.resetCamera();
     this.destroyMenuElements();
+    this.waitingLayout = layout;
     this.lobbyRenderKey = renderKey;
     const myTank = state.tanks.get(this.room.sessionId);
     const controls = getLobbyControls(state, this.room.sessionId);
     const countdown = state.phase === 'countdown';
     let dropdownAnchor: { x: number; y: number } | null = null;
-    const title = this.addMenuText(400, 65, state.lobbyName, 27, '#ffffff', true);
-    this.fitMenuText(title, state.lobbyName, 700);
-    this.addMenuText(400, 104, countdown ? `Start in ${state.countdownSeconds}` : 'Choose your team and role, then select Bereit', countdown ? 26 : 16, countdown ? '#66ffbb' : '#aaaaff', countdown);
+    const center = width / 2;
+    const title = this.addMenuText(center, 70, state.lobbyName, 24, '#ffffff', true);
+    this.fitMenuText(title, state.lobbyName, width - 16);
+    this.addMenuText(center, 100, countdown ? `Start in ${state.countdownSeconds}` : 'Choose team and role, then select Bereit', countdown ? 22 : 13, countdown ? '#66ffbb' : '#aaaaff', countdown);
     for (const team of ['red', 'blue'] as const) {
-      const x = team === 'red' ? 220 : 580;
+      const { x: left, y: top } = layout.panels[team];
+      const x = left + panelWidth / 2;
       const color = team === 'red' ? 0xff6666 : 0x6699ff;
       const players = [...state.tanks].filter(([, tank]) => tank.team === team);
-      const panel = this.add.rectangle(this.viewportX(x), this.viewportY(isAndroid ? 245 : 239), 350, isAndroid ? 240 : 228, color, 0.08)
-        .setStrokeStyle(2, color, 0.8).setDepth(3000).setScale(this.viewportScale());
+      const panel = this.add.rectangle(x, this.viewportY(top + panelHeight / 2), panelWidth, panelHeight, color, 0.08)
+        .setStrokeStyle(2, color, 0.8).setDepth(3000);
       this.menuElements.push(panel);
-      this.addMenuText(x, 146, `TEAM ${team.toUpperCase()}  (${players.length})`, 18, team === 'red' ? '#ff9999' : '#99bbff', true);
-      if (players.length === 0) this.addMenuText(x, 220, 'No players yet', 14, '#8899aa');
+      this.addMenuText(x, top + 18, `TEAM ${team.toUpperCase()}  (${players.length})`, 17, team === 'red' ? '#ff9999' : '#99bbff', true);
+      if (players.length === 0) this.addMenuText(x, top + 60, 'No players yet', 14, '#8899aa');
       const offset = this.rosterOffsets[team];
       players.slice(offset, offset + pageSize).forEach(([id, tank], index) => {
-        const y = (isAndroid ? 165 : 166) + index * 64;
-        const managedBot = tank.controllerType === 'bot' && canManageBots(state, this.room.sessionId);
-        const name = `${tank.name}${tank.controllerType === 'bot' && !managedBot ? ` [${tank.botDifficulty}]` : id === this.room.sessionId ? ' (You)' : ''}`;
-        const nameText = this.addMenuText(x - 158, y, name, 12, '#e0e7ef').setOrigin(0, 0.5);
-        this.fitMenuText(nameText, name, managedBot ? 210 : 170);
+        const y = top + 34 + (index + 0.5) * LOBBY_ROW_HEIGHT;
+        const bot = tank.controllerType === 'bot';
+        const managedBot = bot && managesBots;
+        const right = left + panelWidth - 4;
+        const removeX = right - 24;
+        const moveX = removeX - 50;
+        const statusRight = managedBot ? moveX - 26 : right;
+        const roleWidth = panelWidth < 350 ? 72 : 82;
+        const roleX = statusRight - 36 - roleWidth / 2;
+        const difficultyX = roleX - roleWidth / 2 - 26;
+        const name = tank.name.replace(/\s+/g, ' ') + (id === this.room.sessionId ? ' (You)' : '');
+        const nameX = left + 4;
+        const nameEnd = bot ? difficultyX - 26 : roleX - roleWidth / 2 - 2;
+        const nameText = this.addMenuText(nameX, y, name, 12, '#e0e7ef').setOrigin(0, 0.5);
+        this.fitMenuText(nameText, name, Math.max(0, nameEnd - nameX));
         const role = this.resolveRoleVisual(tank.role).label;
-        if (!managedBot) this.addMenuText(x + 46, y, role, 10, '#b4c6da');
-        this.addMenuText(x + 125, y, tank.ready ? 'Bereit' : 'Wartet', 10, tank.ready ? '#44ff88' : '#8899aa');
+        if (!managedBot) {
+          this.addMenuText(roleX, y, role, 11, '#b4c6da');
+          if (bot) this.addMenuText(difficultyX, y, tank.botDifficulty, 11, '#b4c6da');
+        }
+        this.addMenuText(statusRight, y, tank.ready ? 'Bereit' : 'Wartet', 10, tank.ready ? '#44ff88' : '#8899aa').setOrigin(1, 0.5);
         if (tank.ready) {
-          const check = this.add.graphics({ x: this.viewportX(x + 94), y: this.viewportY(y) })
-            .lineStyle(2, 0x44ff88).beginPath().moveTo(-5, 0).lineTo(-1, 4).lineTo(6, -5).strokePath()
-            .setDepth(3002).setScale(this.viewportScale());
+          const check = this.add.graphics({ x: statusRight - 29, y: this.viewportY(y) })
+            .lineStyle(1.5, 0x44ff88).beginPath().moveTo(-4, 0).lineTo(-1, 3).lineTo(4, -3).strokePath().setDepth(3002);
           this.menuElements.push(check);
         }
         if (managedBot) {
-          const settingsY = y + (isAndroid ? 45 : 19);
-          const actionsY = y + (isAndroid ? 100 : 42);
           for (const [field, label, buttonX, width] of [
-            ['difficulty', `${tank.botDifficulty} v`, x - 65, 110],
-            ['role', `${role} v`, x + 65, 130]
+            ['difficulty', `${tank.botDifficulty} v`, difficultyX, 48],
+            ['role', `${role} v`, roleX, roleWidth]
           ] as const) {
-            this.addButton(buttonX, settingsY, width, 20, label, () => {
+            this.addButton(buttonX, y, width, 48, label, () => {
               const current = this.room.state.tanks.get(id);
               if (!canManageBots(this.room.state, this.room.sessionId) || current?.controllerType !== 'bot') return;
               this.botDropdown = this.botDropdown?.botId === id && this.botDropdown.field === field ? null : { botId: id, field };
               this.showWaitingLobby(this.room.state);
-            }, true, 11);
-            if (this.botDropdown?.botId === id && this.botDropdown.field === field) dropdownAnchor = { x: buttonX, y: settingsY };
+            }, true, 10);
+            if (this.botDropdown?.botId === id && this.botDropdown.field === field) dropdownAnchor = { x: buttonX, y: this.viewportY(y) };
           }
-          this.addButton(x - 75, actionsY, 136, 20, 'Team wechseln', () => {
+          const move = this.addButton(moveX, y, 48, 48, team === 'red' ? '>>' : '<<', () => {
             const request = getBotMoveRequest(this.room.state, this.room.sessionId, id);
             if (!request) return;
             this.lobbyError = '';
             this.room.send('change_bot_team', request);
-          }, true, 11);
-          this.addButton(x + 72, actionsY, 110, 20, 'Entfernen', () => {
+          });
+          this.describeLobbyAction(move, team === 'red' ? 'Zu Team Blau wechseln' : 'Zu Team Rot wechseln');
+          const remove = this.addButton(removeX, y, 48, 48, '', () => {
             const request = getBotRemoveRequest(this.room.state, this.room.sessionId, id);
             if (!request) return;
             this.lobbyError = '';
             this.room.send('remove_bot', request);
-          }, true, 11);
+          });
+          this.describeLobbyAction(remove, 'Bot entfernen');
+          const trash = this.add.graphics({ x: remove.x, y: remove.y }).setDepth(3002).lineStyle(2, 0xffffff);
+          trash.strokeRect(-6, -4, 12, 12).beginPath().moveTo(-8, -5).lineTo(8, -5)
+            .moveTo(-3, -5).lineTo(-3, -8).lineTo(3, -8).lineTo(3, -5).strokePath();
+          this.menuElements.push(trash);
         }
       });
       if (players.length > pageSize) {
-        const y = isAndroid ? 320 : 299;
-        this.addButton(x - 116, y, 64, 22, 'UP', () => this.scrollRoster(team, -1), offset > 0, 11);
+        const y = top + 60 + pageSize * LOBBY_ROW_HEIGHT;
+        this.addButton(x - 90, y, 64, 48, 'UP', () => this.scrollRoster(team, -1), offset > 0, 11);
         this.addMenuText(x, y, `${offset + 1}-${Math.min(offset + pageSize, players.length)} / ${players.length}`, 11, '#c8d4e2');
-        this.addButton(x + 116, y, 64, 22, 'DOWN', () => this.scrollRoster(team, 1), offset + pageSize < players.length, 11);
+        this.addButton(x + 90, y, 64, 48, 'DOWN', () => this.scrollRoster(team, 1), offset + pageSize < players.length, 11);
       }
-      if (canManageBots(state, this.room.sessionId)) {
-        this.addButton(x, isAndroid ? 375 : 326, 140, 25, 'Hinzufuegen', () => {
+      if (managesBots) {
+        this.addButton(x, top + 112 + pageSize * LOBBY_ROW_HEIGHT, 140, 48, 'Hinzufuegen', () => {
           const request = getBotAddRequest(this.room.state, this.room.sessionId, team);
           if (!request) return;
           this.lobbyError = '';
@@ -1190,24 +1229,26 @@ export class GameScene extends Phaser.Scene {
         this.room.send(type, value);
       }
     };
-    this.addButton(220, isAndroid ? 430 : 378, 150, 34, 'JOIN RED', () => sendChoice('change_team', 'red'), controls.canChoose);
-    this.addButton(580, isAndroid ? 430 : 378, 150, 34, 'JOIN BLUE', () => sendChoice('change_team', 'blue'), controls.canChoose);
-    this.addMenuText(400, isAndroid ? 475 : 415, myTank?.ready ? 'ROLE LOCKED WHILE READY' : 'CHOOSE YOUR ROLE', 14, '#aaaaff', true);
+    const groupWidth = Math.min(width - 16, 600);
+    const actionWidth = Math.min(190, groupWidth / 2 - 8);
+    this.addButton(center - groupWidth / 4, footerTop + 28, actionWidth, 48, 'JOIN RED', () => sendChoice('change_team', 'red'), controls.canChoose);
+    this.addButton(center + groupWidth / 4, footerTop + 28, actionWidth, 48, 'JOIN BLUE', () => sendChoice('change_team', 'blue'), controls.canChoose);
+    this.addMenuText(center, footerTop + 64, myTank?.ready ? 'ROLE LOCKED WHILE READY' : 'CHOOSE YOUR ROLE', 14, '#aaaaff', true);
     ROLE_ORDER.forEach((role, index) => {
-      const x = 250 + index * 150;
+      const x = center + (index - 1.5) * groupWidth / 4;
       const teamColor = myTank?.team === 'blue' ? 0x4d8dff : 0xff4444;
-      this.addRoleCard(x, isAndroid ? 530 : 467, role, myTank?.role === role, teamColor, () => sendChoice('select_role', role), controls.canChoose);
+      this.addRoleCard(x, footerTop + 114, role, myTank?.role === role, teamColor, () => sendChoice('select_role', role), controls.canChoose, Math.min(130, groupWidth / 4 - 4), 72);
     });
 
-    this.addButton(730, 30, 130, 34, 'LEAVE GAME', () => this.backToMainMenu());
-    this.addButton(265, isAndroid ? 630 : 542, 190, 38, myTank?.ready ? 'Nicht bereit' : 'Bereit', () => {
+    this.addButton(width - 73, 28, 130, 48, 'LEAVE GAME', () => this.backToMainMenu());
+    this.addButton(center - groupWidth / 4, footerTop + 178, actionWidth, 48, myTank?.ready ? 'Nicht bereit' : 'Bereit', () => {
       if (getLobbyControls(state, this.room.sessionId).canReady && myTank) {
         this.lobbyError = '';
         this.room.send('set_ready', !myTank.ready);
       }
     }, controls.canReady);
     if (controls.isHost) {
-      this.addButton(535, isAndroid ? 630 : 542, 190, 38, 'START GAME', () => {
+      this.addButton(center + groupWidth / 4, footerTop + 178, actionWidth, 48, 'START GAME', () => {
         if (getLobbyControls(state, this.room.sessionId).canStart) {
           this.lobbyError = '';
           this.room.send('start_game');
@@ -1215,30 +1256,57 @@ export class GameScene extends Phaser.Scene {
       }, controls.canStart);
     } else {
       const host = state.tanks.get(state.hostSessionId)?.name ?? 'Host';
-      const label = this.addMenuText(535, isAndroid ? 630 : 542, `Host: ${host}`, 14, '#c8c8d8');
-      this.fitMenuText(label, `Host: ${host}`, 230);
+      const label = this.addMenuText(center + groupWidth / 4, footerTop + 178, `Host: ${host}`, 14, '#c8c8d8');
+      this.fitMenuText(label, `Host: ${host}`, actionWidth);
     }
     const message = this.lobbyError || (countdown ? 'All choices locked. Leaving cancels the countdown.'
       : state.countdownCancelReason === 'player_left' ? 'Countdown cancelled: a player left. The host must start again.'
-      : canManageBots(state, this.room.sessionId) && state.tanks.size >= LOBBY_CAPACITY ? 'Lobby is full. Remove a participant to add a bot.'
+      : managesBots && state.tanks.size >= LOBBY_CAPACITY ? 'Lobby is full. Remove a participant to add a bot.'
       : controls.canStart ? 'Everyone is ready. The host can start the countdown.' : 'Waiting for every player, including the host, to be ready.');
-    const hint = this.addMenuText(400, isAndroid ? 685 : 583, message, 13, this.lobbyError ? '#ffaaaa' : '#c8c8d8');
-    this.fitMenuText(hint, message, 760);
+    const hint = this.addMenuText(center, footerTop + 215, message, 13, this.lobbyError ? '#ffaaaa' : '#c8c8d8');
+    this.fitMenuText(hint, message, width - 16);
+    if (scrollBarHeight > 0) {
+      const y = height - scrollBarHeight / 2;
+      const bar = this.add.rectangle(center, y, width, scrollBarHeight, 0x182431).setDepth(3006).setInteractive();
+      this.menuElements.push(bar);
+      const step = Math.max(1, height - scrollBarHeight - LOBBY_ROW_HEIGHT);
+      this.addButton(center - 75, y + this.lobbyScroll, 136, 48, 'LOBBY UP', () => this.scrollWaitingLobby(-step), this.lobbyScroll > 0, 12, 3007);
+      this.addButton(center + 75, y + this.lobbyScroll, 136, 48, 'LOBBY DOWN', () => this.scrollWaitingLobby(step), this.lobbyScroll < scrollLimit, 12, 3007);
+    }
     if (this.botDropdown && dropdownAnchor) this.showBotDropdown(this.botDropdown, dropdownAnchor);
     else if (this.botDropdown) this.botDropdown = null;
   }
 
   private scrollRoster(team: LobbyTeam, delta: number) {
-    if (!this.room) return;
+    if (!this.room || !this.waitingLayout) return;
     this.botDropdown = null;
     const count = [...this.room.state.tanks.values()].filter(tank => tank.team === team).length;
-    this.rosterOffsets[team] = Phaser.Math.Clamp(this.rosterOffsets[team] + delta, 0, Math.max(0, count - (isAndroid ? 1 : 2)));
+    this.rosterOffsets[team] = clampRosterOffset(this.rosterOffsets[team] + delta, count, this.waitingLayout.pageSize);
     this.showWaitingLobby(this.room.state);
   }
 
+  private scrollWaitingLobby(delta: number) {
+    if (!this.waitingLayout || !this.room) return;
+    this.botDropdown = null;
+    this.lobbyScroll = Phaser.Math.Clamp(this.lobbyScroll + delta, 0, this.waitingLayout.scrollLimit);
+    this.showWaitingLobby(this.room.state);
+  }
+
+  private describeLobbyAction(button: Phaser.GameObjects.Rectangle, label: string) {
+    button.setName(label);
+    if (isAndroid) return;
+    const x = Phaser.Math.Clamp(button.x, 100, this.scale.width - 100);
+    const y = button.y >= 45 ? button.y - 36 : button.y + 36;
+    const tooltip = this.addMenuText(x, y + this.lobbyScroll, label, 12, '#ffffff');
+    tooltip.setBackgroundColor('#182431').setPadding(6, 4).setDepth(3005).setVisible(false);
+    button.on('pointerover', () => tooltip.setVisible(true));
+    button.on('pointerout', () => tooltip.setVisible(false));
+  }
+
   private showBotDropdown(dropdown: NonNullable<GameScene['botDropdown']>, anchor: { x: number; y: number }) {
-    const backdrop = this.add.rectangle(this.viewportX(400), this.viewportY(isAndroid ? 380 : 300), 800, isAndroid ? 760 : 600, 0x000000, 0.001)
-      .setScale(this.viewportScale()).setDepth(3010).setInteractive();
+    const { width, height } = this.scale;
+    const backdrop = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.2)
+      .setDepth(3010).setInteractive();
     this.bindControlAction(backdrop, () => {
       this.botDropdown = null;
       this.showWaitingLobby(this.room.state);
@@ -1247,8 +1315,15 @@ export class GameScene extends Phaser.Scene {
     const options = dropdown.field === 'role'
       ? ROLE_ORDER.map(role => ({ label: ROLE_VISUALS[role].label, setting: { role } }))
       : BOT_DIFFICULTIES.map(difficulty => ({ label: difficulty, setting: { difficulty } }));
+    const scroll = isAndroid ? document.getElementById('android-scroll') : null;
+    const canvas = this.game.canvas.getBoundingClientRect();
+    const viewport = scroll?.getBoundingClientRect();
+    const ratio = canvas.height > 0 ? height / canvas.height : 1;
+    const visibleTop = viewport ? Math.max(0, (viewport.top - canvas.top) * ratio) : 0;
+    const visibleBottom = viewport ? Math.min(height, (viewport.bottom - canvas.top) * ratio) : height;
+    const bounds = getBotDropdownBounds(anchor.x, anchor.y - visibleTop, options.length, width, visibleBottom - visibleTop);
     options.forEach((option, index) => {
-      this.addButton(anchor.x, anchor.y + (index + 1) * (isAndroid ? 50 : 26), 130, 24, option.label, () => {
+      this.addButton(bounds.x, visibleTop + bounds.y + index * bounds.step + this.lobbyScroll, bounds.menuWidth, bounds.optionHeight, option.label, () => {
         const request = getBotSettingsRequest(this.room.state, this.room.sessionId, dropdown.botId, option.setting);
         this.botDropdown = null;
         if (request) {
@@ -1261,15 +1336,19 @@ export class GameScene extends Phaser.Scene {
   }
 
   private fitMenuText(text: Phaser.GameObjects.Text, value: string, width: number) {
-    let length = value.length;
-    while (text.width > width && length > 0) {
-      text.setText(`${value.slice(0, --length)}...`);
+    if (text.width <= width) return;
+    const chars = Array.from(value);
+    while (text.width > width && chars.length > 0) {
+      chars.pop();
+      text.setText(`${chars.join('')}...`);
     }
+    if (text.width > width) text.setText('');
   }
 
   private addMenuText(x: number, y: number, text: string, fontSize: number, color: string, bold = false) {
     const element = this.add.text(this.viewportX(x), this.viewportY(y), text, {
-      color, fontSize: `${fontSize}px`, fontStyle: bold ? 'bold' : 'normal'
+      color, fontSize: `${fontSize}px`, fontStyle: bold ? 'bold' : 'normal',
+      ...(this.waitingLayout ? { fontFamily: 'Arial, sans-serif' } : {})
     }).setOrigin(0.5).setDepth(3001).setScale(this.viewportScale());
     this.menuElements.push(element);
     return element;
@@ -1283,7 +1362,10 @@ export class GameScene extends Phaser.Scene {
     x = this.viewportX(x);
     y = this.viewportY(y);
     const button = this.add.rectangle(x, y, width, height, enabled ? 0x245c52 : 0x303b48).setDepth(depth).setScale(this.viewportScale());
-    const text = this.add.text(x, y, label, { color: enabled ? '#ffffff' : '#8a99aa', fontSize: `${fontSize}px`, fontStyle: 'bold' }).setOrigin(0.5).setDepth(depth + 1).setScale(this.viewportScale());
+    const text = this.add.text(x, y, label, {
+      color: enabled ? '#ffffff' : '#8a99aa', fontSize: `${fontSize}px`, fontStyle: 'bold',
+      ...(this.waitingLayout ? { fontFamily: 'Arial, sans-serif' } : {})
+    }).setOrigin(0.5).setDepth(depth + 1).setScale(this.viewportScale());
     if (enabled) {
       button.setInteractive({ useHandCursor: true });
       button.on('pointerover', () => button.setFillStyle(0x347d6c));
@@ -1295,17 +1377,19 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Renders a selectable role preview in the player's team color. */
-  private addRoleCard(x: number, y: number, role: Role, selected: boolean, teamColor: number, action: () => void, enabled = true) {
+  private addRoleCard(x: number, y: number, role: Role, selected: boolean, teamColor: number, action: () => void, enabled = true, width = 130, height = 84) {
     x = this.viewportX(x);
     y = this.viewportY(y);
     const visual = ROLE_VISUALS[role];
-    const width = 130;
-    const height = 84;
     const card = this.add.rectangle(x, y, width, height, teamColor, selected ? 0.85 : 0.25).setScale(this.viewportScale());
     card.setStrokeStyle(selected ? 4 : 2, teamColor, selected ? 1 : 0.6);
     const icon = this.createRoleShape(x, y - 10 * this.viewportScale(), role, 32, teamColor);
     icon.setAlpha(selected ? 1 : 0.85).setScale(this.viewportScale());
-    const text = this.add.text(x, y + 27 * this.viewportScale(), visual.label, { color: '#ffffff', fontSize: '13px', fontStyle: 'bold' }).setOrigin(0.5).setScale(this.viewportScale());
+    const text = this.add.text(x, y + (height / 2 - 15) * this.viewportScale(), visual.label, {
+      color: '#ffffff', fontSize: this.waitingLayout ? '11px' : '13px', fontStyle: 'bold',
+      ...(this.waitingLayout ? { fontFamily: 'Arial, sans-serif' } : {})
+    }).setOrigin(0.5).setScale(this.viewportScale());
+    if (this.waitingLayout) this.fitMenuText(text, visual.label, width - 4);
     if (enabled) {
       card.setInteractive({ useHandCursor: true });
       card.on('pointerover', () => card.setFillStyle(teamColor, selected ? 0.85 : 0.45));
@@ -1343,21 +1427,24 @@ export class GameScene extends Phaser.Scene {
     this.lobbyRenderKey = '';
     this.menuElements.forEach((element) => element.destroy());
     this.menuElements = [];
+    this.waitingLayout = undefined;
     this.menuBackground = undefined;
     this.removeNameInput();
   }
 
   private viewportX(designX: number) {
+    if (this.waitingLayout) return designX;
     return this.scale.width / 2 + (designX - 400) * this.viewportScale();
   }
 
   private viewportY(designY: number) {
+    if (this.waitingLayout) return designY - this.lobbyScroll;
     if (isAndroid) return designY;
     return this.scale.height / 2 + (designY - 300) * this.viewportScale();
   }
 
   private viewportScale() {
-    if (isAndroid) return 1;
+    if (isAndroid || this.waitingLayout) return 1;
     return Math.min(1, this.scale.width / 800, this.scale.height / 600);
   }
 
@@ -1366,9 +1453,10 @@ export class GameScene extends Phaser.Scene {
     if (this.isMatchActive()) {
       this.cameras.main.setZoom(clampZoom(this.cameras.main.zoom, this.scale));
     }
-    const scaleRatio = isAndroid ? 1 : this.viewportScale() / Math.min(1, this.viewportWidth / 800, this.viewportHeight / 600);
+    const waiting = !!this.waitingLayout;
+    const scaleRatio = isAndroid || waiting ? 1 : this.viewportScale() / Math.min(1, this.viewportWidth / 800, this.viewportHeight / 600);
     const deltaY = this.scale.height - this.viewportHeight;
-    this.menuElements.forEach((element) => {
+    if (!waiting) this.menuElements.forEach((element) => {
       if (element === this.menuBackground) {
         this.menuBackground?.setSize(this.scale.width, this.scale.height);
       } else {
@@ -1390,6 +1478,10 @@ export class GameScene extends Phaser.Scene {
     this.refreshFog();
     this.viewportWidth = this.scale.width;
     this.viewportHeight = this.scale.height;
+    if (waiting && this.menuScreen === 'waiting' && this.room) {
+      this.botDropdown = null;
+      this.showWaitingLobby(this.room.state);
+    }
   }
 
   private resizeAbilityHud(scaleRatio: number, deltaY: number) {
