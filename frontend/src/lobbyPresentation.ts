@@ -34,11 +34,16 @@ export function getBotDropdownBounds(x: number, y: number, count: number, width:
   const optionHeight = 48;
   const step = 50;
   const menuWidth = 130;
-  const menuHeight = (count - 1) * step + optionHeight;
+  const pageSize = Math.max(1, Math.min(count, Math.floor((height - 8 + step - optionHeight) / step)));
+  const pageCount = Math.ceil(count / pageSize);
+  const pagerOffset = 92;
+  const halfWidth = pageCount > 1 ? pagerOffset + optionHeight / 2 : menuWidth / 2;
+  const menuHeight = (pageSize - 1) * step + optionHeight;
+  const padding = Math.max(0, Math.min(4, (height - menuHeight) / 2));
   const below = y + LOBBY_ROW_HEIGHT / 2;
   const above = y - LOBBY_ROW_HEIGHT / 2 - menuHeight;
-  const top = below + menuHeight <= height - 4 ? below : Math.max(4, Math.min(above, height - menuHeight - 4));
-  return { x: Math.max(menuWidth / 2 + 4, Math.min(x, width - menuWidth / 2 - 4)), y: top + optionHeight / 2, step, menuWidth, optionHeight };
+  const top = below + menuHeight <= height - padding ? below : Math.max(padding, Math.min(above, height - menuHeight - padding));
+  return { x: Math.max(halfWidth, Math.min(x, width - halfWidth)), y: top + optionHeight / 2, step, menuWidth, optionHeight, pageSize, pageCount, pagerOffset };
 }
 
 export function getBotAddRequest(state: GameState, sessionId: string, team: LobbyTeam) {

@@ -102,7 +102,7 @@ export class GameScene extends Phaser.Scene {
   private menuRevision = 0;
   private lobbyRenderKey = '';
   private lobbyError = '';
-  private botDropdown: { botId: string; field: 'role' | 'difficulty' } | null = null;
+  private botDropdown: { botId: string; field: 'role' | 'difficulty'; page: number } | null = null;
   private rosterOffsets: Record<LobbyTeam, number> = { red: 0, blue: 0 };
   private waitingLayout?: ReturnType<typeof getWaitingLobbyLayout>;
   private lobbyScroll = 0;
@@ -1183,7 +1183,7 @@ export class GameScene extends Phaser.Scene {
             this.addButton(buttonX, y, width, 48, label, () => {
               const current = this.room.state.tanks.get(id);
               if (!canManageBots(this.room.state, this.room.sessionId) || current?.controllerType !== 'bot') return;
-              this.botDropdown = this.botDropdown?.botId === id && this.botDropdown.field === field ? null : { botId: id, field };
+              this.botDropdown = this.botDropdown?.botId === id && this.botDropdown.field === field ? null : { botId: id, field, page: 0 };
               this.showWaitingLobby(this.room.state);
             }, true, 10);
             if (this.botDropdown?.botId === id && this.botDropdown.field === field) dropdownAnchor = { x: buttonX, y: this.viewportY(y) };
@@ -1194,15 +1194,15 @@ export class GameScene extends Phaser.Scene {
             this.lobbyError = '';
             this.room.send('change_bot_team', request);
           });
-          this.describeLobbyAction(move, team === 'red' ? 'Zu Team Blau wechseln' : 'Zu Team Rot wechseln');
+          this.describeLobbyAction(move, team === 'red' ? 'Zu Team Blau wechseln' : 'Zu Team Rot wechseln', team === 'red' ? 'Zu Blau' : 'Zu Rot');
           const remove = this.addButton(removeX, y, 48, 48, '', () => {
             const request = getBotRemoveRequest(this.room.state, this.room.sessionId, id);
             if (!request) return;
             this.lobbyError = '';
             this.room.send('remove_bot', request);
           });
-          this.describeLobbyAction(remove, 'Bot entfernen');
-          const trash = this.add.graphics({ x: remove.x, y: remove.y }).setDepth(3002).lineStyle(2, 0xffffff);
+          this.describeLobbyAction(remove, 'Bot entfernen', 'Entfernen');
+          const trash = this.add.graphics({ x: remove.x, y: remove.y - (isAndroid ? 7 : 0) }).setDepth(3002).lineStyle(2, 0xffffff);
           trash.strokeRect(-6, -4, 12, 12).beginPath().moveTo(-8, -5).lineTo(8, -5)
             .moveTo(-3, -5).lineTo(-3, -8).lineTo(3, -8).lineTo(3, -5).strokePath();
           this.menuElements.push(trash);
@@ -1292,9 +1292,12 @@ export class GameScene extends Phaser.Scene {
     this.showWaitingLobby(this.room.state);
   }
 
-  private describeLobbyAction(button: Phaser.GameObjects.Rectangle, label: string) {
+  private describeLobbyAction(button: Phaser.GameObjects.Rectangle, label: string, touchLabel: string) {
     button.setName(label);
-    if (isAndroid) return;
+    if (isAndroid) {
+      this.addMenuText(button.x, button.y + this.lobbyScroll + 15, touchLabel, 10, '#ffffff').setDepth(3002);
+      return;
+    }
     const x = Phaser.Math.Clamp(button.x, 100, this.scale.width - 100);
     const y = button.y >= 45 ? button.y - 36 : button.y + 36;
     const tooltip = this.addMenuText(x, y + this.lobbyScroll, label, 12, '#ffffff');
@@ -1322,8 +1325,11 @@ export class GameScene extends Phaser.Scene {
     const visibleTop = viewport ? Math.max(0, (viewport.top - canvas.top) * ratio) : 0;
     const visibleBottom = viewport ? Math.min(height, (viewport.bottom - canvas.top) * ratio) : height;
     const bounds = getBotDropdownBounds(anchor.x, anchor.y - visibleTop, options.length, width, visibleBottom - visibleTop);
-    options.forEach((option, index) => {
-      this.addButton(bounds.x, visibleTop + bounds.y + index * bounds.step + this.lobbyScroll, bounds.menuWidth, bounds.optionHeight, option.label, () => {
+    const page = Math.min(dropdown.page, bounds.pageCount - 1);
+    const offset = page * bounds.pageSize;
+    const y = visibleTop + bounds.y + this.lobbyScroll;
+    options.slice(offset, offset + bounds.pageSize).forEach((option, index) => {
+      this.addButton(bounds.x, y + index * bounds.step, bounds.menuWidth, bounds.optionHeight, option.label, () => {
         const request = getBotSettingsRequest(this.room.state, this.room.sessionId, dropdown.botId, option.setting);
         this.botDropdown = null;
         if (request) {
@@ -1333,6 +1339,15 @@ export class GameScene extends Phaser.Scene {
         this.showWaitingLobby(this.room.state);
       }, true, 11, 3012);
     });
+    if (bounds.pageCount > 1) {
+      for (const [delta, label] of [[-1, 'PREV'], [1, 'NEXT']] as const) {
+        const nextPage = page + delta;
+        this.addButton(bounds.x + delta * bounds.pagerOffset, y, 48, bounds.optionHeight, label, () => {
+          this.botDropdown = { ...dropdown, page: nextPage };
+          this.showWaitingLobby(this.room.state);
+        }, nextPage >= 0 && nextPage < bounds.pageCount, 11, 3012);
+      }
+    }
   }
 
   private fitMenuText(text: Phaser.GameObjects.Text, value: string, width: number) {

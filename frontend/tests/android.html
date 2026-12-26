@@ -164,7 +164,7 @@
         state.tanks.clear();
         state.tanks.set('local', local);
         state.tanks.set('bot', bot);
-        this.botDropdown = { botId: 'bot', field: 'role' };
+        this.botDropdown = { botId: 'bot', field: 'role', page: 0 };
         this.showWaitingLobby(state);
         const beforeDialogActions = requests.length;
         this.handleAndroidBack();

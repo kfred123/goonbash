@@ -29,6 +29,18 @@ test("a lower-right role dropdown opens upward and stays entirely inside a short
   assert.ok(step >= optionHeight);
 });
 
+test("a 150px viewport fits two pages of full-size role options and navigation", () => {
+  const { x, y, menuWidth, optionHeight, step, pageSize, pageCount, pagerOffset } =
+    getBotDropdownBounds(300, 130, 4, 320, 150);
+  assert.equal(pageSize, 2);
+  assert.equal(pageCount, 2);
+  assert.equal(optionHeight, 48);
+  assert.ok(y - optionHeight / 2 >= 0);
+  assert.ok(y + (pageSize - 1) * step + optionHeight / 2 <= 150);
+  assert.ok(x - pagerOffset - 24 >= 0 && x + pagerOffset + 24 <= 320);
+  assert.ok(pagerOffset - 24 > menuWidth / 2);
+});
+
 test("bot additions target their roster with default settings and respect live host and capacity", () => {
   const state = new GameState();
   state.hostSessionId = "host";
