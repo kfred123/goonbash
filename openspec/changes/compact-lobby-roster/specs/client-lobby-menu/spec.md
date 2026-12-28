@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Present compact team rosters
-The waiting lobby SHALL present every human and bot on one line in their assigned team roster. The team panels SHALL use available width as needed and stack when they cannot fit side by side without making rows unreadable or controls impractical to use. No row SHALL wrap or require horizontal scrolling.
+The waiting lobby SHALL present each human and bot on one line in their assigned roster, with only roster rows scrolling. The title, leave, team and role selection, readiness, and host start controls SHALL remain visible without scrolling. No row SHALL wrap or require horizontal scrolling.
 
 #### Scenario: Mixed roster with long names
 - **WHEN** a team contains humans and bots, including a participant whose name does not fit
@@ -13,8 +13,13 @@ The waiting lobby SHALL present every human and bot on one line in their assigne
 
 #### Scenario: Narrow viewport
 - **WHEN** the viewport is too narrow for two usable panels side by side
-- **THEN** the panels stack and remain clearly labeled
+- **THEN** the panels stack when there is room, or a team switcher selects which roster is visible
 - **AND** all roster and lobby controls remain reachable without horizontal scrolling
+
+#### Scenario: Scrolling a populated roster
+- **WHEN** a player scrolls or pages through a roster that has more participants than fit
+- **THEN** only the participant rows change
+- **AND** the lobby title and controls stay in place
 
 ## MODIFIED Requirements
 

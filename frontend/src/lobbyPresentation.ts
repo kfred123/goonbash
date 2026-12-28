@@ -5,25 +5,28 @@ export const LOBBY_CAPACITY = 10;
 export const BOT_DIFFICULTIES: readonly BotDifficulty[] = ["easy", "medium", "hard"];
 
 export const LOBBY_ROW_HEIGHT = 52;
-const LOBBY_PANEL_CHROME = 140;
-const LOBBY_PANEL_TOP = 116;
-const LOBBY_FOOTER_HEIGHT = 228;
+const LOBBY_PANEL_HEADER = 50;
+const LOBBY_PANEL_TOP = 68;
+const LOBBY_FOOTER_HEIGHT = 104;
 
 export function getWaitingLobbyLayout(width: number, height: number) {
   const gap = 8;
-  const stacked = width < 724;
-  const panelWidth = Math.min(500, stacked ? width - 2 * gap : (width - 3 * gap) / 2);
-  const panelCount = stacked ? 2 : 1;
-  const fixedHeight = LOBBY_PANEL_TOP + panelCount * LOBBY_PANEL_CHROME + (panelCount - 1) * gap + LOBBY_FOOTER_HEIGHT;
-  const pageSize = Math.max(1, Math.min(LOBBY_CAPACITY, Math.floor((height - fixedHeight) / (panelCount * LOBBY_ROW_HEIGHT))));
-  const panelHeight = LOBBY_PANEL_CHROME + pageSize * LOBBY_ROW_HEIGHT;
-  const red = { x: (width - (stacked ? panelWidth : 2 * panelWidth + gap)) / 2, y: LOBBY_PANEL_TOP };
-  const blue = stacked ? { x: red.x, y: red.y + panelHeight + gap } : { x: red.x + panelWidth + gap, y: red.y };
-  const footerTop = blue.y + panelHeight;
-  const contentHeight = footerTop + LOBBY_FOOTER_HEIGHT;
-  const scrollBarHeight = contentHeight > height ? 56 : 0;
-  const scrollLimit = Math.max(0, contentHeight - height + scrollBarHeight);
-  return { panels: { red, blue }, panelWidth, panelHeight, pageSize, footerTop, scrollBarHeight, scrollLimit };
+  const scale = Math.min(1, height / (LOBBY_PANEL_TOP + LOBBY_PANEL_HEADER + LOBBY_ROW_HEIGHT + LOBBY_FOOTER_HEIGHT));
+  width /= scale;
+  height /= scale;
+  const sideBySide = width >= 724;
+  const footerTop = height - LOBBY_FOOTER_HEIGHT;
+  const rosterHeight = footerTop - LOBBY_PANEL_TOP;
+  const stacked = !sideBySide && rosterHeight >= 2 * (LOBBY_PANEL_HEADER + LOBBY_ROW_HEIGHT) + gap;
+  const panelWidth = Math.min(500, sideBySide ? (width - 3 * gap) / 2 : width - 2 * gap);
+  const panelHeight = stacked ? (rosterHeight - gap) / 2 : rosterHeight;
+  const pageSize = Math.max(1, Math.min(LOBBY_CAPACITY, Math.floor((panelHeight - LOBBY_PANEL_HEADER + 0.001) / LOBBY_ROW_HEIGHT)));
+  const red = { x: (width - (sideBySide ? 2 * panelWidth + gap : panelWidth)) / 2, y: LOBBY_PANEL_TOP };
+  const blue = {
+    x: sideBySide ? red.x + panelWidth + gap : red.x,
+    y: stacked ? red.y + panelHeight + gap : red.y
+  };
+  return { panels: { red, blue }, panelWidth, panelHeight, pageSize, footerTop, scale, width, tabbed: !sideBySide && !stacked, headerHeight: LOBBY_PANEL_HEADER };
 }
 
 export function clampRosterOffset(offset: number, count: number, pageSize: number) {

@@ -3,19 +3,23 @@ import { test } from "node:test";
 import { GameState, Tank, type MatchPhase } from "shared";
 import { BOT_DIFFICULTIES, canManageBots, clampRosterOffset, getBotAddRequest, getBotDropdownBounds, getBotMoveRequest, getBotRemoveRequest, getBotSettingsRequest, getLobbyControls, getWaitingLobbyLayout } from "./lobbyPresentation.js";
 
-test("the roster stacks when narrow and leaves room to reach the footer when short", () => {
+test("the roster stacks when narrow or uses a team tab to reserve space for fixed controls", () => {
   const wide = getWaitingLobbyLayout(1000, 720);
   assert.equal(wide.panels.blue.y, wide.panels.red.y);
   assert.ok(wide.panels.blue.x >= wide.panels.red.x + wide.panelWidth);
   assert.ok(wide.pageSize > 2);
-  assert.equal(wide.scrollLimit, 0);
 
   const narrow = getWaitingLobbyLayout(320, 420);
   assert.equal(narrow.panels.blue.x, narrow.panels.red.x);
   assert.ok(narrow.panels.red.x + narrow.panelWidth <= 320);
   assert.ok(narrow.panels.blue.y >= narrow.panels.red.y + narrow.panelHeight);
-  assert.ok(narrow.footerTop - narrow.scrollLimit < 420 - narrow.scrollBarHeight);
-  assert.ok(narrow.pageSize > 0 && narrow.scrollLimit > 0);
+  assert.ok(narrow.panels.blue.y + narrow.panelHeight <= narrow.footerTop);
+  assert.equal(narrow.tabbed, false);
+  const short = getWaitingLobbyLayout(320, 280);
+  assert.equal(short.tabbed, true);
+  assert.equal(short.pageSize, 1);
+  assert.ok(short.panels.red.y + short.panelHeight <= short.footerTop);
+  assert.ok(short.footerTop < 280);
   assert.equal(clampRosterOffset(9, 10, wide.pageSize), 10 - wide.pageSize);
   assert.equal(clampRosterOffset(9, 0, narrow.pageSize), 0);
 });

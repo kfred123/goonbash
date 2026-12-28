@@ -8,8 +8,8 @@ Managed bots currently occupy three lines in the waiting lobby, so little of eac
 
 - Show each human player and bot on one line, including both existing settings dropdowns for a managed bot.
 - Replace the bot move and remove text buttons with `>>` for red bots, `<<` for blue bots, and a trash-can icon for removal.
-- Use available width for the two team panels; stack the panels on narrow screens if needed to keep rows readable and controls usable by touch.
-- Fit more rows into the roster area where space permits, while keeping all entries reachable through roster navigation.
+- Use available width for the two team panels; stack them on narrow screens or use team tabs when there is not enough height to stack both.
+- Scroll only the roster rows. Keep the title, leave, team and role selection, readiness, and host start controls visible.
 
 ## Capabilities
 

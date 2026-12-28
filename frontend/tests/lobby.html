@@ -118,7 +118,7 @@
         this.showWaitingLobby(state);
         check(button('START GAME').input.enabled && !!text('Nicht bereit'), 'Confirmed all-ready state enables host start and readiness reversal');
         check(!button('JOIN RED').input?.enabled && !button('JOIN BLUE').input?.enabled, 'Ready player team controls are visibly disabled');
-        const roleCards = this.menuElements.filter(element => element.type === 'Rectangle' && element.width === 130 && element.height === 72);
+        const roleCards = this.menuElements.filter(element => element.name.startsWith('lobby-role-'));
         const before = commands.length;
         for (const control of [button('JOIN RED'), button('JOIN BLUE'), ...roleCards]) control.emit('pointerdown');
         check(commands.length === before && roleCards.every(card => !card.input?.enabled), 'Ready role/team controls cannot emit changes');
@@ -150,10 +150,9 @@
         for (const [width, height] of [[320, 240], [1200, 800], [800, 600]]) {
           this.scale.resize(width, height);
           const currentPanels = getPanels();
-          check(currentPanels.length === 2 && currentPanels.every(panel => panel.getBounds().left >= 0 && panel.getBounds().right <= width),
+          check(currentPanels.length === (width === 320 ? 1 : 2) && currentPanels.every(panel => panel.getBounds().left >= 0 && panel.getBounds().right <= width),
             `Panels stay horizontally inside ${width}x${height}`);
-          check(width > 320 || currentPanels[0].getBounds().bottom < currentPanels[1].getBounds().top,
-            `Panels stack when needed at ${width}x${height}`);
+          check(width > 320 || !!button('BLUE'), `Short view offers roster tabs at ${width}x${height}`);
         }
         for (let i = 0; i < 3; i++) {
           this.showCreateLobby();

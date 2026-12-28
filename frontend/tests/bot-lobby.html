@@ -30,6 +30,7 @@
       super.create();
       try {
         const state = new GameState();
+        state.lobbyName = 'Bot test lobby';
         state.hostSessionId = 'host';
         state.tanks.set('host', Object.assign(new Tank(), { id: 'host', team: 'blue', ready: true }));
         const requests = [];
@@ -70,7 +71,7 @@
           state.tanks.size === 10, 'A server rejection remains visible without fabricating a roster change');
         this.lobbyError = '';
         this.showWaitingLobby(state);
-        const pageSize = this.waitingLayout.pageSize;
+        const pageSize = Math.min(9, this.waitingLayout.pageSize);
         for (let offset = 0; offset <= 9 - pageSize; offset++) {
           check(this.rosterOffsets.red === offset, 'Every roster page is reachable');
           const moves = controls('>>');
@@ -138,7 +139,7 @@
         if (!controls('<<').length) {
           const blue = this.waitingLayout.panels.blue;
           click(controls('DOWN').find(button => button.x > blue.x && button.x < blue.x + this.waitingLayout.panelWidth &&
-            button.y > blue.y - this.lobbyScroll && button.y < blue.y - this.lobbyScroll + this.waitingLayout.panelHeight));
+            button.y > blue.y && button.y < blue.y + this.waitingLayout.panelHeight));
         }
         const blueMove = controls('<<')[0];
         click(blueMove);
@@ -168,7 +169,6 @@
         }
 
         this.scale.resize(700, 150);
-        this.scrollWaitingLobby(100);
         const beforePaging = requests.length;
         click(controls('Tank v')[0]);
         const roleOptions = ['Healer', 'Tank', 'Damagedealer', 'Scout'];
@@ -189,7 +189,6 @@
         check(requests.length === beforePaging, 'Paging never submits a setting');
         click(dropdownControls(['Scout'])[0]);
         check(requests.at(-1)[0] === 'change_bot_settings' && requests.at(-1)[1].role === 'scout', 'Last role remains selectable');
-        this.scrollWaitingLobby(-this.lobbyScroll);
 
         for (const [width, height] of [[320, 420], [800, 340]]) {
           this.scale.resize(width, height);
@@ -209,19 +208,45 @@
             controls(label).some(control => control.depth === 3012 && control.getBounds().bottom <= height)),
           'Role options remain on-screen after resize');
           this.input.keyboard.emit('keydown-ESC', { key: 'Escape' });
-          while (controls('LOBBY DOWN').length) click(controls('LOBBY DOWN')[0]);
+          const fixedElements = () => this.menuElements.filter(element =>
+            element.name.startsWith('lobby-role-') || element.type === 'Text' &&
+            [state.lobbyName, 'LEAVE GAME', 'JOIN RED', 'JOIN BLUE', 'Nicht bereit', 'START GAME'].includes(element.text));
+          const positions = () => fixedElements().map(element => [element.name, element.text, element.x, element.y]);
+          const fixed = positions();
+          check(fixedElements().length === 10 && fixedElements().every(element => {
+            const bounds = element.getBounds();
+            return bounds.top >= 0 && bounds.bottom <= height;
+          }), 'Title and all primary controls are visible without scrolling');
+          const previousOffset = this.rosterOffsets.red;
+          const direction = previousOffset > 0 ? -1 : 1;
+          const row = controls('>>')[0];
+          const beforeScroll = requests.length;
+          if (android) {
+            const pointer = { id: nextTouch++, x: row.x, y: row.y - 28 * direction, downX: row.x, downY: row.y,
+              wasTouch: true, wasCanceled: false, event: { touches: [] } };
+            this.touchZoom.start(pointer.id, { x: pointer.downX, y: pointer.downY }, false, 1, 1);
+            row.emit('pointerup', pointer);
+            this.handlePointerUp(pointer);
+          } else {
+            const bounds = this.game.canvas.getBoundingClientRect();
+            this.game.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: direction * 100, cancelable: true,
+              clientX: bounds.left + row.x, clientY: bounds.top + row.y }));
+          }
+          check(this.rosterOffsets.red === previousOffset + direction && requests.length === beforeScroll &&
+            JSON.stringify(positions()) === JSON.stringify(fixed),
+          'Scrolling only moves participant rows and cannot activate a row action');
           const ready = controls('Nicht bereit')[0];
-          check(ready.getBounds().top >= 0 && ready.getBounds().bottom < height - layout.scrollBarHeight,
-            'Vertical navigation reaches the bottom controls');
           click(ready);
           check(JSON.stringify(requests.at(-1)) === JSON.stringify(['set_ready', false]), 'Ready toggle still sends the authoritative request');
           for (const tank of state.tanks.values()) tank.ready = true;
           this.showWaitingLobby(state);
           click(controls('START GAME')[0]);
           check(requests.at(-1)[0] === 'start_game', 'Ready host can still start the game');
-          while (controls('LOBBY UP').length) click(controls('LOBBY UP')[0]);
-          check(controls('LEAVE GAME')[0].getBounds().top >= 0, 'Vertical navigation returns to the leave control');
         }
+        this.scale.resize(320, 280);
+        check(this.waitingLayout.tabbed && controls('BLUE').length === 1, 'Short narrow lobby offers team tabs');
+        click(controls('BLUE')[0]);
+        check(controls('<<').length === 1 || controls('DOWN').length === 1, 'Blue participants remain reachable on the blue tab');
         click(controls('LEAVE GAME')[0]);
         check(left && !this.room, 'Leave disconnects from the waiting lobby');
         window.botLobbyChecks = { passed: true, checks };

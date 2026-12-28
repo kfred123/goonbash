@@ -29,7 +29,7 @@ export function setAndroidPresentation(arena: boolean, menuHeight = 760, waiting
   if (!container || !scroll) throw new Error('Android viewport is not initialized');
   document.body.classList.toggle('android-arena', arena);
   document.body.classList.toggle('android-waiting', waiting);
-  container.style.height = arena ? '100%' : `${menuHeight}px`;
+  container.style.height = arena || waiting ? '100%' : `${menuHeight}px`;
   if (!arena) scroll.scrollTo(0, 0);
 }
 
