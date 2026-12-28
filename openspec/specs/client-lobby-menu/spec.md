@@ -93,9 +93,9 @@ The client SHALL show the waiting lobby after creation or join until the countdo
 
 #### Scenario: Team rosters remain distinct
 - **WHEN** the lobby has participants on either or both teams
-- **THEN** two separately bounded and labeled Team Red and Team Blue lists are visible
+- **THEN** two separately bounded and labeled Team Red and Team Blue lists are available, both visible when space allows or individually visible via the team switcher
 - **AND** each participant appears exactly once in their assigned team
-- **AND** an empty team retains its visible panel and empty-state indication
+- **AND** an empty team retains its panel and shows an empty-state indication when visible
 
 ### Requirement: Handle lobby service errors
 The client SHALL display a clear status when the lobby backend cannot be reached or returns an error.
@@ -153,3 +153,79 @@ The client SHALL show every participant the same server-derived countdown from 5
 #### Scenario: Selected lobby begins its countdown before joining
 - **WHEN** the player's join request is rejected because the selected lobby is counting down
 - **THEN** the client shows an actionable unavailable-lobby error and permits refreshing the lobby list
+
+### Requirement: Add computer players from their team list
+The client SHALL show the waiting host a `Hinzufuegen` button in each team roster, including empty rosters. Activating it SHALL immediately request a Medium Tank bot for that roster's team without a configuration popup or confirmation.
+
+#### Scenario: Host adds a computer player to either team
+- **WHEN** the host activates `Hinzufuegen` in the red or blue roster while a seat is available
+- **THEN** the client requests a bot in that team with Medium difficulty and the Tank role
+- **AND** the roster shows the new bot only after server synchronization
+
+#### Scenario: Lobby capacity is exhausted
+- **WHEN** the waiting lobby has no available participant seat
+- **THEN** both roster add buttons are disabled and the UI indicates that the lobby is full
+- **AND** add actions become available again after a seat is freed
+
+### Requirement: Manage computer players from their roster row
+The client SHALL display separate difficulty and role dropdowns, an opposite-team button, and a trash-can removal button inline for each bot row shown to the waiting host. Dropdowns SHALL show confirmed values and offer all supported values. The icon actions SHALL have descriptive names and distinct pointer and touch targets.
+
+#### Scenario: Host changes difficulty or role
+- **WHEN** the host chooses a difficulty or role from the corresponding bot-row dropdown
+- **THEN** the client requests that change for the selected bot
+- **AND** all participants see the new value only after server acceptance and synchronization
+
+#### Scenario: Host switches a computer player's team
+- **WHEN** the host activates `>>` on a red bot or `<<` on a blue bot
+- **THEN** the client requests moving that bot to the opposite team
+- **AND** after server acceptance every client displays it exactly once in the destination roster with unchanged role, difficulty, and readiness
+
+#### Scenario: Host removes a computer player
+- **WHEN** the host activates a bot's trash-can button
+- **THEN** the client requests removal of that bot
+- **AND** after server acceptance the bot disappears and the occupied participant count decreases
+
+#### Scenario: Full roster remains usable
+- **WHEN** all available lobby seats are occupied by participants assigned to one team on desktop or Android
+- **THEN** every participant and each available bot action and dropdown option can be reached without clipping or overlapping text, neighboring rows, or other lobby controls
+
+### Requirement: Keep bot controls consistent with current authority
+The client SHALL expose bot management only to the current human host while waiting, independently of that host's own readiness. Human rows SHALL NOT receive bot actions. Losing authority, leaving, or a phase change SHALL close any open dropdown and remove bot actions. Bot action failures SHALL be visible and SHALL NOT be shown as confirmed roster changes.
+
+#### Scenario: Non-host or human row
+- **WHEN** a non-host views the lobby or the host views a human participant's row
+- **THEN** the non-host sees no bot management controls
+- **AND** the human row has no bot configuration, team-switch, or removal buttons
+
+#### Scenario: Ready host manages bots
+- **WHEN** the human host is ready and the lobby is still waiting
+- **THEN** bot management remains available while the host's own team and role choices remain locked
+
+#### Scenario: Dropdown becomes unauthorized
+- **WHEN** host authority is lost, the lobby leaves waiting, or the local player leaves while a dropdown is open
+- **THEN** the dropdown closes and cannot submit a bot request
+- **AND** no stale bot buttons remain usable
+
+#### Scenario: Server rejects an action
+- **WHEN** the server rejects adding, updating, switching, or removing a bot, including a capacity race
+- **THEN** the client displays the rejection in the lobby
+- **AND** the server-confirmed roster remains visible without a fabricated success
+
+### Requirement: Present compact team rosters
+The waiting lobby SHALL present each human and bot on one line in their assigned roster, with only roster rows scrolling. The title, leave, team and role selection, readiness, and host start controls SHALL remain visible without scrolling. No row SHALL wrap or require horizontal scrolling.
+
+#### Scenario: Mixed roster with long names
+- **WHEN** a team contains humans and bots, including a participant whose name does not fit
+- **THEN** each visible participant occupies exactly one row with their name, role and readiness
+- **AND** bot difficulty remains visible
+- **AND** an overlong name is shortened before it can hide a status or action
+
+#### Scenario: Narrow viewport
+- **WHEN** the viewport is too narrow for two usable panels side by side
+- **THEN** the panels stack when there is room, or a team switcher selects which roster is visible
+- **AND** all roster and lobby controls remain reachable without horizontal scrolling
+
+#### Scenario: Scrolling a populated roster
+- **WHEN** a player scrolls or pages through a roster that has more participants than fit
+- **THEN** only the participant rows change
+- **AND** the lobby title and controls stay in place
