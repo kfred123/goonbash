@@ -158,13 +158,12 @@
           'Landscape lobby controls retain 48 dp hit regions instead of shrinking');
         check(menuControls.every((control, index) => menuControls.slice(index + 1).every(other =>
           !Phaser.Geom.Intersects.RectangleToRectangle(control.getBounds(), other.getBounds()))),
-          'Lobby controls do not overlap in the scrollable layout');
-        check(!this.input.manager.touch.capture, 'Menus allow native touch scrolling instead of capturing it');
+          'Fixed lobby controls and roster navigation do not overlap');
         const bot = Object.assign(new Tank(), { id: 'bot', name: 'Bot', team: 'red', controllerType: 'bot', botDifficulty: 'medium' });
         state.tanks.clear();
         state.tanks.set('local', local);
         state.tanks.set('bot', bot);
-        this.botDropdown = { botId: 'bot', field: 'role' };
+        this.botDropdown = { botId: 'bot', field: 'role', page: 0 };
         this.showWaitingLobby(state);
         const beforeDialogActions = requests.length;
         this.handleAndroidBack();
@@ -172,6 +171,9 @@
           'Android Back dismisses a bot dropdown without sending a request');
         this.showWaitingLobby(state);
         const scroll = document.getElementById('android-scroll');
+        check(scroll.scrollHeight === scroll.clientHeight, 'Only the waiting roster can scroll, not the Android lobby container');
+        this.destroyMenuElements();
+        this.setAndroidLayout(false);
         this.touchZoom.start(22, { x: 400, y: 400 }, false, 1, 1);
         scroll.scrollTop = 120;
         await new Promise(resolve => requestAnimationFrame(resolve));
