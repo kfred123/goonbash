@@ -40,7 +40,7 @@ When a player tank's HP reaches zero during an ongoing match, the system SHALL i
 - **THEN** nearby-player kill experience is evaluated at the original death location rather than the preview location
 
 ### Requirement: Respawn at Team Base
-After dying during an ongoing match, a player tank SHALL respawn after a server-authoritative delay of exactly its level at death multiplied by two seconds. The delay SHALL be calculated once per death and SHALL NOT be restarted or recalculated during the wait. At the first simulation update at or after the deadline while the match is started, the tank SHALL return to active play with full current maximum HP at its existing preview position without another relocation. Role-based stats, progression bonuses, and learned ability levels SHALL be retained.
+After dying during an ongoing match, a player tank SHALL respawn after a server-authoritative delay of five seconds for level 1 plus two seconds for each level above 1. The delay SHALL be calculated once per death and SHALL NOT be restarted or recalculated during the wait. At the first simulation update at or after the deadline while the match is started, the tank SHALL return to active play with full current maximum HP at its existing preview position without another relocation. Role-based stats, progression bonuses, and learned ability levels SHALL be retained.
 
 #### Scenario: Respawn timer elapses
 - **WHEN** the level-scaled respawn deadline has been reached during a started match
@@ -54,7 +54,7 @@ After dying during an ongoing match, a player tank SHALL respawn after a server-
 
 #### Scenario: Level determines delay
 - **WHEN** a level-1, level-5, or level-10 player dies
-- **THEN** the respective respawn delay is 2, 10, or 20 seconds from that death
+- **THEN** the respective respawn delay is 5, 13, or 23 seconds from that death
 
 #### Scenario: Deadline has not been reached
 - **WHEN** the server time is earlier than the calculated respawn deadline
