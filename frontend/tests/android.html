@@ -3,20 +3,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Android acceptance checks</title>
-<style>body { margin: 0; background: black; color: white; } canvas { display: block; touch-action: none; }</style>
+<style>
+  body { margin: 0; background: black; color: white; }
+  body:not(.android) #game-container { position: fixed; inset: 0; }
+  canvas { display: block; touch-action: none; }
+</style>
 <pre id="result">Running...</pre>
 <div id="game-container"></div>
 <script type="module">
   import Phaser from 'phaser';
   import { Capacitor } from '@capacitor/core';
   import { App } from '@capacitor/app';
-  import { GameState, Tank } from 'shared';
+  import { GameState, Tank, MAX_ABILITY_LEVEL } from 'shared';
   import { initAndroidViewport } from '../src/androidPresentation.ts';
 
-  Capacitor.getPlatform = () => 'android';
+  const isAndroid = new URLSearchParams(location.search).get('platform') !== 'web';
+  Capacitor.getPlatform = () => isAndroid ? 'android' : 'web';
   App.addListener = async () => ({ remove: async () => {} });
   const { GameScene } = await import('../src/GameScene.ts');
-  initAndroidViewport();
+  if (isAndroid) initAndroidViewport();
   const checks = [];
   function check(condition, label) {
     if (!condition) throw new Error(label);
@@ -46,21 +51,170 @@
         this.arenaStarted = true;
         this.upsertTank(local, 'local');
         this.refreshAbilityHud();
-        check(!Phaser.Geom.Intersects.RectangleToRectangle(this.arenaTitle.getBounds(), this.statusText.getBounds()) &&
-          this.arenaTitle.getBounds().right <= this.scale.width - 90,
+        if (isAndroid) check(!Phaser.Geom.Intersects.RectangleToRectangle(
+          this.arenaTitle.getBounds(), this.statusText.getBounds()) && this.arenaTitle.getBounds().right <= this.scale.width - 90,
           'Long Android match titles leave the connection status and minimap unobstructed');
-        const controls = [...document.querySelectorAll('#android-hud button:not([hidden])')];
-        check(controls.every(button => {
-          const bounds = button.getBoundingClientRect();
-          return bounds.width >= 48 && bounds.height >= 48;
-        }), 'Every Android HUD hit region is at least 48 by 48 CSS dp');
-        check(controls.every((button, index) => {
-          const a = button.getBoundingClientRect();
-          return controls.slice(index + 1).every(other => {
-            const b = other.getBoundingClientRect();
-            return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
-          });
-        }), 'Android HUD controls do not overlap');
+
+        const hud = document.getElementById('ability-hud');
+        const trigger = hud.querySelector('.ability-hud-upgrade-trigger');
+        const menu = document.getElementById('ability-hud-upgrade-menu');
+        const slots = [...hud.querySelectorAll('.ability-hud-slots button')];
+        const skills = [...menu.querySelectorAll('button')];
+        const rect = element => element.getBoundingClientRect();
+        const visibleControls = () => [
+          ...hud.querySelectorAll('button, .ability-hud-progress, .ability-hud-aim > div')
+        ].filter(element => element.getClientRects().length);
+        const checkHudBounds = () => {
+          const viewport = rect(this.game.canvas);
+          const controls = visibleControls();
+          check(controls.every(control => {
+            const bounds = rect(control);
+            return bounds.left >= viewport.left && bounds.top >= viewport.top &&
+              bounds.right <= viewport.right && bounds.bottom <= viewport.bottom &&
+              (control.tagName !== 'BUTTON' || (bounds.width >= 48 && bounds.height >= 48));
+          }), 'HUD controls fit inside the aligned canvas and maintain 48 dp hit regions');
+          check(controls.every((control, index) => {
+            const a = rect(control);
+            return controls.slice(index + 1).every(other => {
+              const b = rect(other);
+              return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
+            });
+          }), 'Visible HUD regions do not overlap');
+        };
+        const hit = (element, worldX, worldY) => {
+          const bounds = rect(element);
+          const canvas = rect(this.game.canvas);
+          return { x: bounds.left - canvas.left + bounds.width / 2,
+            y: bounds.top - canvas.top + bounds.height / 2, worldX, worldY, button: 0, wasTouch: isAndroid };
+        };
+        const [left, above, corner] = slots.map(rect);
+        check(left.right < corner.left && left.top === corner.top && above.bottom < corner.top &&
+          above.left === corner.left && slots.every(slot => slot.querySelector('svg')),
+          'Role skills form the B2 corner with icons in shortcut order');
+        check(trigger.hidden && menu.hidden, 'No level-up controls before earning a point');
+        const rapid = local.abilities.get('damagedealer-rapidfire');
+        const rocket = local.abilities.get('damagedealer-homing-rocket');
+        const mortar = local.abilities.get('damagedealer-mortar');
+        const refreshHud = () => {
+          this.upsertTank(local, 'local');
+          this.refreshAbilityHud();
+        };
+        local.skillPoints = 2;
+        rocket.level = MAX_ABILITY_LEVEL;
+        mortar.level = 0;
+        refreshHud();
+        check(!trigger.hidden && menu.hidden && trigger.querySelector('svg') &&
+          slots[2].dataset.state === 'locked' && slots[2].disabled,
+          'A point reveals the central arrow trigger independently of a locked skill');
+        trigger.click();
+        check(!menu.hidden && trigger.getAttribute('aria-expanded') === 'true' &&
+          rect(menu).bottom < rect(trigger).top && skills.length === 3 &&
+          skills[0].getAttribute('aria-label').startsWith('Upgrade') && skills[1].disabled &&
+          skills[2].getAttribute('aria-label').startsWith('Learn'), 'Menu identifies upgrade, maxed, and learn choices above its trigger');
+        checkHudBounds();
+        trigger.click();
+        skills[0].click();
+        check(menu.hidden && requests.length === 0 && local.skillPoints === 2, 'Cancelling costs no points and hides purchase input');
+        trigger.click();
+        skills[1].click();
+        skills[2].click();
+        check(requests.length === 1 && requests[0][0] === 'upgrade_ability' &&
+          requests[0][1].abilityId === 'damagedealer-mortar' && mortar.level === 0,
+          'Only the chosen eligible purchase is requested; the HUD does not apply it optimistically');
+        mortar.level = 1;
+        local.skillPoints = 1;
+        refreshHud();
+        check(!menu.hidden && !slots[2].disabled, 'Synchronized learning enables the skill without closing a menu with points left');
+        skills[0].click();
+        check(requests.length === 2 && requests[1][0] === 'upgrade_ability' &&
+          requests[1][1].abilityId === 'damagedealer-rapidfire', 'A different choice upgrades only its own skill');
+        rapid.level = 2;
+        local.skillPoints = 0;
+        refreshHud();
+        check(menu.hidden && trigger.hidden && slots[0].querySelector('.ability-hud-skill-level').textContent === '2' &&
+          rect(slots[0]).left === left.left && rect(slots[0]).top === left.top &&
+          hud.textContent.includes('Skill Points: 0'), 'The final point closes the menu without moving skill slots');
+
+        if (isAndroid) {
+          slots[0].setPointerCapture = () => {};
+          const touch = (element, type, id, point = rect(slots[0])) => element.dispatchEvent(new PointerEvent(type, {
+            pointerType: 'touch', pointerId: id, clientX: point.left + 5, clientY: point.top + 5,
+            bubbles: true, cancelable: true
+          }));
+          touch(slots[0], 'pointerdown', 1);
+          touch(slots[0], 'pointercancel', 1);
+          touch(slots[0], 'pointerup', 1);
+          touch(slots[0], 'pointerdown', 2);
+          touch(this.game.canvas, 'pointerdown', 3);
+          touch(this.game.canvas, 'pointerup', 3);
+          touch(slots[0], 'pointerup', 2);
+          touch(slots[0], 'pointerdown', 4);
+          touch(slots[0], 'pointerup', 4, rect(slots[1]));
+          check(requests.length === 2, 'Cancelled, multi-touch and released-outside HUD taps do not activate');
+          touch(slots[0], 'pointerdown', 5);
+          touch(slots[0], 'pointerup', 5);
+        } else {
+          check(slots.map(slot => slot.querySelector('kbd').textContent).join(',') === 'SPACE,E,R',
+            'Browser retains the keyboard shortcut labels');
+          this.input.keyboard.emit('keydown-SPACE', { repeat: false });
+        }
+        check(requests.length === 3 && requests[2][0] === 'activate_ability' &&
+          requests[2][1].abilityId === 'damagedealer-rapidfire', 'The learned ability can be activated independently');
+        rapid.cooldownEndsAt = Date.now() + 5000;
+        rapid.cooldownMax = 5000;
+        refreshHud();
+        check(slots[0].dataset.state === 'cooldown' && slots[0].disabled &&
+          slots[1].dataset.state === 'ready', 'Synchronized cooldown affects only the activated skill');
+        requests.length = 0;
+        local.skillPoints = 1;
+        refreshHud();
+        this.activateAbility('damagedealer-mortar');
+        this.refreshAbilityHud();
+        trigger.click();
+        checkHudBounds();
+        this.handlePointerClick(hit(trigger, 1300, 600));
+        check(this.weaponSelection === 'mortar' && !this.touchAim && requests.length === 0,
+          'HUD presses cannot confirm or stage a ground target');
+        const minimap = this.fog.bounds;
+        this.handlePointerClick({ x: minimap.x + minimap.width / 2, y: minimap.y + minimap.height / 2,
+          worldX: 1300, worldY: 600, button: 0, wasTouch: isAndroid });
+        check(this.weaponSelection === 'mortar' && !this.touchAim && requests.length === 0,
+          'Minimap clicks still cannot confirm or stage a ground target');
+        if (isAndroid) {
+          const viewport = document.getElementById('android-viewport');
+          const originalWidth = this.scale.width;
+          viewport.style.setProperty('--safe-area-inset-left', '20px');
+          viewport.style.setProperty('--safe-area-inset-right', '28px');
+          this.setAndroidLayout(true);
+          check(this.scale.width === originalWidth - 48 && !menu.hidden, 'The canvas resizes to new insets with the menu open');
+          checkHudBounds();
+          check(this.isAbilityHudPoint(hit(slots[2], 1300, 600)), 'Resized skill visuals still match their hit regions');
+          viewport.style.removeProperty('--safe-area-inset-left');
+          viewport.style.removeProperty('--safe-area-inset-right');
+          this.setAndroidLayout(true);
+        }
+        trigger.click();
+        this.cancelRocketTargetSelection();
+        const canvas = rect(this.game.canvas);
+        const freePoint = { x: Math.floor(canvas.width * 0.64), y: canvas.height - 15 };
+        check(!this.isAbilityHudPoint(freePoint) && this.isZoomablePoint(freePoint),
+          'The uncovered former footer still accepts arena input');
+        this.handlePointerClick({ ...freePoint, worldX: 1300, worldY: 600, button: 0, wasTouch: isAndroid });
+        check(requests.length === 1 && requests[0][0] === 'command', 'The free bottom region sends a normal arena command');
+        requests.length = 0;
+        if (!isAndroid) {
+          slots[2].click();
+          check(this.weaponSelection === 'mortar' &&
+            getComputedStyle(slots[2]).cursor === getComputedStyle(this.game.canvas).cursor &&
+            getComputedStyle(slots[2]).cursor.includes('data:image/svg+xml'),
+            'The browser ability can enter targeting from the overlay and keeps the weapon cursor over it');
+          this.handlePointerClick({ ...freePoint, worldX: 1300, worldY: 600, button: 0, wasTouch: false });
+          check(requests.length === 1 && requests[0][1].abilityId === 'damagedealer-mortar',
+            'Browser targeting can also confirm from the reclaimed arena');
+          window.androidChecks = { passed: true, checks };
+          document.getElementById('result').textContent = `PASS\n${checks.join('\n')}`;
+          return;
+        }
         const click = (x, y) => this.handlePointerClick({
           x: 100, y: 100, worldX: x, worldY: y, button: 0, wasTouch: true
         });

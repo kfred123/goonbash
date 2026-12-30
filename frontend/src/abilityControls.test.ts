@@ -3,7 +3,6 @@ import { test } from "node:test";
 import {
   getAbilityHudStatus,
   ABILITY_KEYS,
-  getAbilitySlotDesignX,
   nextWeaponSelection,
   getRoleAbilityAtIndex,
   isRocketTargetClickValid,
@@ -28,7 +27,7 @@ test("each role maps Space and E to its independent abilities", () => {
   assert.equal(getRoleAbilityAtIndex("unknown", 0), null);
 });
 
-test("Tank, Healer, Damagedealer and Scout have third R slots without crowding layout", () => {
+test("Tank, Healer, Damagedealer and Scout have third R slots", () => {
   assert.deepEqual(ABILITY_KEYS, ["SPACE", "E", "R"]);
   assert.equal(getRoleAbilityAtIndex("tank", 2), "tank-protection-dome");
   assert.equal(getRoleAbilityAtIndex("tank", 3), null);
@@ -37,12 +36,6 @@ test("Tank, Healer, Damagedealer and Scout have third R slots without crowding l
   assert.equal(getRoleAbilityAtIndex("healer", 3), null);
   assert.equal(getRoleAbilityAtIndex("scout", 2), "scout-shockshot");
   assert.equal(getRoleAbilityAtIndex("scout", 3), null);
-  for (const count of [2, 3]) {
-    const centers = Array.from({ length: count }, (_, index) => getAbilitySlotDesignX(index, count));
-    assert.ok(centers[0] - 71 > 250, "slots do not overlap the progression panel");
-    assert.ok(centers.at(-1)! + 67 < 800);
-    for (let index = 1; index < centers.length; index++) assert.ok(centers[index] - centers[index - 1] > 140);
-  }
 });
 
 test("weapon selection toggles or switches exclusively", () => {
