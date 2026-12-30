@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Mortar and weapon cursor acceptance</title>
-<style>body { background: #151c28; color: white; font: 14px system-ui; margin: 8px; } canvas { display: block; } pre { white-space: pre-wrap; }</style>
+<style>body { background: #151c28; color: white; font: 14px system-ui; margin: 8px; } #preview { position: relative; width: max-content; } canvas { display: block; } pre { white-space: pre-wrap; }</style>
 <h1>Mortar and weapon targeting</h1>
 <pre id="result">Running...</pre>
 <div id="preview"></div>
@@ -13,6 +13,7 @@
   import { GameScene } from '../src/GameScene.ts';
   import { getMinimapBounds } from '../src/visionPresentation.ts';
   import { getWeaponCursor } from '../src/weaponTargeting.ts';
+  import { canvasPoint, controlsFitCanvas, levelUpButton, skillButtons, upgradeButtons } from './hudFixture.js';
 
   const checks = [];
   function check(condition, label) {
@@ -28,7 +29,9 @@
       try {
         const state = new GameState();
         state.phase = 'started';
-        const local = Object.assign(new Tank(), { id: 'local', team: 'blue', role: 'damagedealer', x: 1000, y: 600 });
+        const local = Object.assign(new Tank(), {
+          id: 'local', team: 'blue', role: 'damagedealer', x: 1000, y: 600, skillPoints: 1
+        });
         const enemy = Object.assign(new Tank(), { id: 'enemy', team: 'red', x: 1500, y: 600 });
         const tower = Object.assign(new Tower(), { id: 'tower', team: 'red', x: 1500, y: 600 });
         for (const ability of local.abilities.values()) ability.level = 1;
@@ -53,6 +56,7 @@
         this.createArena('Mortar acceptance');
         this.arenaStarted = true;
         state.tanks.forEach((tank, id) => this.upsertTank(tank, id));
+        this.refreshAbilityHud();
         this.upsertTower(tower, tower.id);
         this.cameras.main.stopFollow();
         const key = (name, repeat = false) => this.input.keyboard.emit(`keydown-${name}`, { key: name === 'ESC' ? 'Escape' : name, repeat });
@@ -64,9 +68,12 @@
           await image.decode();
           check(image.naturalWidth === 32 && image.naturalHeight === 32, `${selection} cursor artwork decodes as a native cursor-sized image`);
         }
-        check(this.abilityHud.slots.length === 3, 'Damagedealer has three HUD activation and purchase controls');
-        check(this.abilityHud.slots[2].abilityId === 'damagedealer-mortar', 'Third slot is Mortar');
-        this.abilityHud.slots[1].slotBg.emit('pointerdown');
+        const skills = skillButtons();
+        const upgrades = upgradeButtons();
+        const progression = document.querySelector('.ability-hud-progress');
+        check(skills.length === 3 && upgrades.length === 3, 'Damagedealer has three HUD activation and purchase controls');
+        check(skills[2].dataset.ability === 'damagedealer-mortar', 'Third slot is Mortar');
+        skills[1].click();
         check(this.weaponSelection === 'rocket' && cursor().includes('16 16'), 'HUD Rocket entry replaces pointer with centered red crosshair');
         this.game.canvas.style.cursor = 'pointer';
         check(cursor().includes('data:image/svg+xml'), 'Weapon cursor overrides Phaser hand-cursor styling');
@@ -86,18 +93,27 @@
         check(commands.length === before && this.weaponSelection === 'mortar' && !clearCursor(), 'Invalid ground click keeps bomb cursor without movement or attack');
         const bounds = getMinimapBounds(800, 600);
         this.handlePointerClick({ x: bounds.x + 5, y: bounds.y + 5, worldX: 1500, worldY: 600, button: 0 });
-        this.handlePointerClick({ x: 400, y: 580, worldX: 1500, worldY: 600, button: 0 });
+        this.handlePointerClick({ ...canvasPoint(progression, this.scale), worldX: 1500, worldY: 600, button: 0 });
         check(commands.length === before && this.weaponSelection === 'mortar', 'HUD and minimap never confirm a ground shot');
-        this.abilityHud.slots[0].slotBg.emit('pointerdown', { button: 2 });
-        this.abilityHud.slots[2].upgradeButtonBg.emit('pointerdown', { button: 2 });
-        check(commands.length === before, 'Right-click cancellation cannot fire or purchase through a HUD control');
+        levelUpButton().click();
+        for (const element of [skills[0], upgrades[2], progression]) {
+          const event = new MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
+          element.dispatchEvent(event);
+          check(event.defaultPrevented && clearCursor() && this.weaponSelection === null && commands.length === before,
+            'Right-clicking the HUD cancels targeting without firing, purchasing, or opening the browser menu');
+          key('R');
+        }
+        levelUpButton().click();
         this.handlePointerClick({ x: 50, y: 100, worldX: 1500, worldY: 600, button: 0 });
         check(JSON.stringify(commands.at(-1)) === JSON.stringify(['activate_ability', { abilityId: 'damagedealer-mortar', targetX: 1500, targetY: 600 }]), 'Blind occupied ground emits only Mortar coordinates');
         check(clearCursor() && this.weaponSelection === null, 'Confirmation immediately restores ordinary cursor');
+        const ordinaryMenu = new MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
+        progression.dispatchEvent(ordinaryMenu);
+        check(!ordinaryMenu.defaultPrevented, 'The HUD does not intercept the context menu outside targeting');
         messages.get(INVALID_TARGET_MESSAGE)({ action: 'mortar', reason: 'cooldown' });
         check(clearCursor() && this.weaponSelection === null && this.statusText.text.includes('cooling down'),
           'Rejection after confirmation shows actionable feedback without restoring the weapon cursor');
-        this.abilityHud.slots[2].slotBg.emit('pointerdown', { button: 0 });
+        skills[2].click();
         check(this.weaponSelection === 'mortar' && cursor().includes('15 19'), 'HUD Mortar entry also replaces the pointer with a bomb');
         this.handlePointerClick({ x: 50, y: 100, worldX: 1020, worldY: 600, button: 0 });
         check(commands.at(-1)[1].targetX === 1020 && clearCursor(), 'HUD-selected Mortar can confirm visible ground without leaking a move command');
@@ -117,20 +133,18 @@
         check(clearCursor() && this.weaponSelection === null, 'Death clears selection and restores cursor');
         local.state = 'alive';
         this.upsertTank(local, local.id);
+        this.refreshAbilityHud();
+        levelUpButton().click();
         for (const [width, height] of [[800, 600], [320, 240], [1200, 800]]) {
           this.scale.resize(width, height);
           this.handleResize();
-          const regions = this.abilityHud.slots.map(slot => slot.upgradeButtonBg.getBounds());
-          check(regions.every((region, index) => region.left >= 0 && region.right <= width
-            && (index === 0 || region.left > regions[index - 1].right)), `Three purchase controls remain separate inside ${width}px viewport`);
-          const activationRegions = this.abilityHud.slots.map(slot => slot.slotBg.getBounds());
-          check(activationRegions.every(activation => regions.every(purchase =>
-            !Phaser.Geom.Intersects.RectangleToRectangle(activation, purchase))),
-            `Activation icons do not overlap any purchase control inside ${width}px viewport`);
+          check(controlsFitCanvas(this.game.canvas, [...skills, ...upgrades, levelUpButton()]),
+            `Activation and purchase controls remain separate inside ${width}px viewport`);
           key('E');
           check(cursor().includes('16 16'), `Rocket cursor survives ${width}px resize`);
           this.cancelRocketTargetSelection();
         }
+        levelUpButton().click();
         this.scale.resize(800, 600);
         this.handleResize();
         this.cameras.main.setScroll(900, 400).setZoom(1.5);

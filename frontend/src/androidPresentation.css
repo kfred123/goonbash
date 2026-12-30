@@ -5,7 +5,7 @@ body.android #android-viewport {
   bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   background: #000;
 }
 body.android #android-scroll {
@@ -27,54 +27,9 @@ body.android-arena #game-container,
 body.android-waiting #game-container {
   width: 100%;
 }
-body.android-arena #deployment-badge {
-  display: none;
-}
 body.android:not(.android-arena) #game-container canvas {
   touch-action: pan-x pan-y;
 }
 body.android.android-waiting #game-container canvas {
   touch-action: none;
-}
-#android-hud {
-  padding: 4px;
-  color: #fff;
-  background: #0b0d10;
-  font: 12px system-ui;
-}
-.android-hud-header {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 4px;
-}
-.android-hud-header span {
-  flex: 1;
-}
-.android-ability-slots {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-}
-.android-ability-slots > div {
-  display: grid;
-  gap: 4px;
-}
-#android-hud button {
-  min-width: 48px;
-  min-height: 48px;
-  padding: 4px 8px;
-  border: 1px solid #66a992;
-  border-radius: 4px;
-  background: #245c52;
-  color: white;
-  font: inherit;
-  touch-action: manipulation;
-}
-#android-hud button:disabled {
-  background: #303b48;
-  color: #a6b3c4;
-}
-#android-hud button[hidden] {
-  display: none;
 }

@@ -16,10 +16,8 @@ import {
   getAbilityDefinition,
   barricadePlacementAt,
   barricadePointRejection,
-  getRequiredXpForNextLevel,
   LobbyInfo,
   MatchPlayerStats,
-  ROLE_ABILITY_IDS,
   MAX_ABILITY_LEVEL,
   ROLE_VISUALS,
   Role,
@@ -32,7 +30,7 @@ import { MORTAR_IMPACT_MESSAGE, mortarPointRejection } from 'shared';
 import { FogPresentation } from './FogPresentation.js';
 import { isEntityPresented, isProjectilePresented, WORLD_FOG_DEPTH } from './visionPresentation.js';
 import { formatPlayerNameTag } from './nameFormatter.js';
-import { ABILITY_KEYS, getAbilitySlotDesignX, getAbilityHudStatus, getRoleAbilityAtIndex, nextWeaponSelection, resolveArenaClick, shouldCancelRocketTargetSelection, shouldHandleAbilityKeydown } from './abilityControls.js';
+import { ABILITY_SELECTIONS, getRoleAbilityAtIndex, isTargetedAbility, nextWeaponSelection, resolveArenaClick, shouldCancelRocketTargetSelection, shouldHandleAbilityKeydown } from './abilityControls.js';
 import type { RocketClickTarget, WeaponSelection } from './abilityControls.js';
 import { applyWeaponCursor, mortarShellHeight, BARRICADE_REJECTION_TEXT, MORTAR_REJECTION_TEXT, RESCUE_REJECTION_TEXT } from './weaponTargeting.js';
 import './weaponTargeting.css';
@@ -42,7 +40,6 @@ import { getMatchResultsPage, MatchResultsSort, nextMatchResultsSort, sortMatchR
 import { createRoleTank, RoleTank } from './roleTank.js';
 import { getSmoothedHeading, getVehicleHeading } from './roleTankVisuals.js';
 import { drawWrench } from './wrenchVisuals.js';
-import { drawBinocularIcon, drawOffroadIcon, drawShockIcon } from './scoutVisuals.js';
 import { createMinionBeetle, MinionBeetle } from './minionBeetle.js';
 import { getRespawnCountdown, getTankPresentation } from './respawnPresentation.js';
 import { clampZoom, DEFAULT_ZOOM, wheelZoom } from './cameraZoom.js';
@@ -51,7 +48,9 @@ import { drawBarricade, isBarricadePresented } from './barricadeVisuals.js';
 import { reconnectWithinDeadline } from './reconnectAttempt.js';
 import { backendEndpoints, isAndroid } from './backendConfig.js';
 import { App } from '@capacitor/app';
-import { AndroidAbilityHud, setAndroidPresentation } from './androidPresentation.js';
+import { setAndroidPresentation } from './androidPresentation.js';
+import { AbilityHud } from './abilityHud.js';
+import type { AbilityHudState } from './abilityHud.js';
 
 const ROLE_ORDER: Role[] = ['healer', 'tank', 'damagedealer', 'scout'];
 
@@ -113,7 +112,6 @@ export class GameScene extends Phaser.Scene {
   private arenaStarted = false;
   private foreground = true;
   private menuScreen: 'main' | 'lobbies' | 'create' | 'waiting' | 'results' = 'main';
-  private androidHud?: AndroidAbilityHud;
   private touchAim?: { x: number; y: number };
   private resultsShown = false;
   private resultSorts: Record<'red' | 'blue', MatchResultsSort> = {
@@ -122,37 +120,8 @@ export class GameScene extends Phaser.Scene {
   };
   private resultPages: Record<'red' | 'blue', number> = { red: 0, blue: 0 };
   private static readonly RESULTS_PAGE_SIZE = 6;
-  private abilityHud?: {
-    bar: Phaser.GameObjects.Rectangle;
-    barBorder: Phaser.GameObjects.Rectangle;
-    levelText: Phaser.GameObjects.Text;
-    xpBarBg: Phaser.GameObjects.Rectangle;
-    xpBarFill: Phaser.GameObjects.Rectangle;
-    xpText: Phaser.GameObjects.Text;
-    skillPointsText: Phaser.GameObjects.Text;
-    slots: Array<{
-      abilityId: AbilityId;
-      slotBg: Phaser.GameObjects.Rectangle;
-      icon: Phaser.GameObjects.Graphics;
-      cooldownOverlay: Phaser.GameObjects.Rectangle;
-      titleText: Phaser.GameObjects.Text;
-      statusText: Phaser.GameObjects.Text;
-      abilityLevelText: Phaser.GameObjects.Text;
-      upgradeButtonBg: Phaser.GameObjects.Rectangle;
-      upgradeButtonText: Phaser.GameObjects.Text;
-      slotSize: number;
-      slotTop: number;
-      slotCenterX: number;
-      abilityLearned: boolean | null;
-    }>;
-  };
-  private myAbilityState: {
-    role: string;
-    level: number;
-    xp: number;
-    skillPoints: number;
-    abilities: Map<AbilityId, { level: number; cooldownEndsAt: number; cooldownMax: number; activeUntil: number }>;
-  } | null = null;
+  private abilityHud?: AbilityHud;
+  private myAbilityState: AbilityHudState | null = null;
   private weaponSelection: WeaponSelection = null;
   private mortarPreview?: Phaser.GameObjects.Graphics;
   private rocketTargetHint?: Phaser.GameObjects.Text;
@@ -170,7 +139,6 @@ export class GameScene extends Phaser.Scene {
   private static readonly BASE_HEALTH_OFFSET = 44 * WORLD_SCALE.entity;
   private static readonly TOWER_HEALTH_OFFSET = 22 * WORLD_SCALE.entity;
   private static readonly CLICK_MARKER_DURATION_MS = 1000;
-  private static readonly HUD_BAR_HEIGHT = 92;
   // World is 3x the 800x600 viewport (matching backend GameRoom's WORLD_WIDTH/WORLD_HEIGHT)
   // so the camera only ever shows a portion of the map at once.
   private static readonly WORLD_WIDTH = WORLD_WIDTH;
@@ -246,7 +214,8 @@ export class GameScene extends Phaser.Scene {
         this.showWaitingLobby(this.room.state);
         return;
       }
-      if (shouldCancelRocketTargetSelection(-1, event.key)) this.cancelRocketTargetSelection();
+      if (shouldCancelRocketTargetSelection(-1, event.key) &&
+          !this.abilityHud?.closeUpgradeMenu()) this.cancelRocketTargetSelection();
     });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.arenaStarted = false;
@@ -292,7 +261,8 @@ export class GameScene extends Phaser.Scene {
   private handleAndroidState(active: boolean) {
     this.foreground = active;
     this.touchZoom.reset();
-    this.androidHud?.cancelTouches();
+    this.abilityHud?.cancelTouches();
+    this.abilityHud?.closeUpgradeMenu();
     this.cancelRocketTargetSelection();
     if (active && this.room?.connection && !this.room.connection.isOpen && !this.reconnecting) {
       if (this.room.state.phase === 'started') void this.reconnectToRoom(this.room);
@@ -305,6 +275,7 @@ export class GameScene extends Phaser.Scene {
       document.activeElement.blur();
       return;
     }
+    if (this.abilityHud?.closeUpgradeMenu()) return;
     if (this.weaponSelection) {
       this.cancelRocketTargetSelection();
       return;
@@ -345,9 +316,18 @@ export class GameScene extends Phaser.Scene {
 
   private isZoomablePoint(point: { x: number; y: number }) {
     if (point.x < 0 || point.x >= this.scale.width || point.y < 0 ||
-        point.y >= this.scale.height - (isAndroid ? 0 : GameScene.HUD_BAR_HEIGHT) || this.fog?.contains(point)) return false;
+        point.y >= this.scale.height || this.fog?.contains(point) || this.isAbilityHudPoint(point)) return false;
     return ![this.statusText, this.arenaTitle, this.rocketTargetHint].some(
       element => element?.visible && element.getBounds().contains(point.x, point.y)
+    );
+  }
+
+  private isAbilityHudPoint(point: { x: number; y: number }) {
+    if (!this.abilityHud) return false;
+    const bounds = this.game.canvas.getBoundingClientRect();
+    return this.abilityHud.containsPoint(
+      bounds.left + point.x * bounds.width / this.scale.width,
+      bounds.top + point.y * bounds.height / this.scale.height
     );
   }
 
@@ -1472,7 +1452,6 @@ export class GameScene extends Phaser.Scene {
     }
     const waiting = !!this.waitingLayout;
     const scaleRatio = isAndroid || waiting ? 1 : this.viewportScale() / Math.min(1, this.viewportWidth / 800, this.viewportHeight / 600);
-    const deltaY = this.scale.height - this.viewportHeight;
     if (!waiting) this.menuElements.forEach((element) => {
       if (element === this.menuBackground) {
         this.menuBackground?.setSize(this.scale.width, this.scale.height);
@@ -1490,7 +1469,7 @@ export class GameScene extends Phaser.Scene {
     if (isAndroid && this.arenaTitle && this.room) {
       this.fitMenuText(this.arenaTitle, this.room.state.lobbyName, Math.max(0, this.scale.width - 180));
     }
-    this.resizeAbilityHud(scaleRatio, deltaY);
+    this.rocketTargetHint?.setX(this.scale.width / 2).setScale(this.viewportScale());
     this.fog?.resize();
     this.refreshFog();
     this.viewportWidth = this.scale.width;
@@ -1499,40 +1478,6 @@ export class GameScene extends Phaser.Scene {
       this.botDropdown = null;
       this.showWaitingLobby(this.room.state);
     }
-  }
-
-  private resizeAbilityHud(scaleRatio: number, deltaY: number) {
-    if (!this.abilityHud) return;
-    const width = this.scale.width;
-    const height = this.scale.height;
-    const barTop = height - GameScene.HUD_BAR_HEIGHT;
-    this.abilityHud.bar.setPosition(width / 2, barTop + GameScene.HUD_BAR_HEIGHT / 2).setSize(width, GameScene.HUD_BAR_HEIGHT);
-    this.abilityHud.barBorder.setPosition(width / 2, barTop).setSize(width, 3);
-    const resizeElement = (element: Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform, yDelta: number) => {
-      element.setPosition(
-        width / 2 + (element.x - this.viewportWidth / 2) * scaleRatio,
-        element.y + yDelta
-      ).setScale(element.scaleX * scaleRatio, element.scaleY * scaleRatio);
-    };
-    resizeElement(this.abilityHud.levelText, deltaY);
-    resizeElement(this.abilityHud.xpBarBg, deltaY);
-    resizeElement(this.abilityHud.xpBarFill, deltaY);
-    resizeElement(this.abilityHud.xpText, deltaY);
-    resizeElement(this.abilityHud.skillPointsText, deltaY);
-    this.abilityHud.slots.forEach((slot) => {
-      slot.slotCenterX = width / 2 + (slot.slotCenterX - this.viewportWidth / 2) * scaleRatio;
-      slot.slotTop += deltaY;
-      resizeElement(slot.slotBg, deltaY);
-      resizeElement(slot.cooldownOverlay, deltaY);
-      resizeElement(slot.titleText, deltaY);
-      resizeElement(slot.statusText, deltaY);
-      resizeElement(slot.abilityLevelText, deltaY);
-      resizeElement(slot.upgradeButtonBg, deltaY);
-      resizeElement(slot.upgradeButtonText, deltaY);
-      slot.slotTop = slot.slotBg.y - slot.slotSize * this.viewportScale() / 2;
-      slot.cooldownOverlay.setY(slot.slotTop);
-    });
-    this.rocketTargetHint?.setX(width / 2).setScale(this.viewportScale());
   }
 
   private upsertTank(tank: Tank, sessionId: string) {
@@ -2163,9 +2108,8 @@ export class GameScene extends Phaser.Scene {
       this.cancelRocketTargetSelection();
       return;
     }
-    if (this.fog?.contains(pointer)) return;
     if (pointer.button !== 0 || !this.isMatchActive() || !this.room) return;
-    if (!isAndroid && pointer.y >= this.scale.height - GameScene.HUD_BAR_HEIGHT) return;
+    if (this.fog?.contains(pointer) || this.isAbilityHudPoint(pointer)) return;
     if (isAndroid && !this.room.connection?.isOpen) return;
     const myTank = this.room.state.tanks.get(this.room.sessionId) as any;
     if (!myTank || myTank.state === 'dead') return;
@@ -2431,126 +2375,34 @@ export class GameScene extends Phaser.Scene {
 
   /** Creates the progression panel and each independent role-ability control. */
   private createAbilityHud() {
-    if (isAndroid) {
-      this.androidHud = new AndroidAbilityHud({
-        activate: id => this.activateAbility(id),
-        upgrade: id => this.upgradeAbility(id),
-        cancel: () => this.cancelRocketTargetSelection(),
+    const container = this.game.canvas.parentElement;
+    if (!container) throw new Error('Missing arena container for ability HUD');
+    this.abilityHud = new AbilityHud(container, {
+      activate: id => this.activateAbility(id),
+      upgrade: id => this.upgradeAbility(id),
+      cancelArenaTouches: () => this.touchZoom.reset(),
+      cancelTargeting: () => {
+        if (!this.weaponSelection) return false;
+        this.cancelRocketTargetSelection();
+        return true;
+      },
+      android: isAndroid ? {
         confirm: () => this.confirmTouchAim(),
         leave: () => this.handleAndroidBack()
-      });
-      this.setAndroidLayout(true);
-      return;
-    }
-    const gameWidth = this.scale.width;
-    const gameHeight = this.scale.height;
-    const uiScale = this.viewportScale();
-    const barHeight = GameScene.HUD_BAR_HEIGHT;
-    const barTop = gameHeight - barHeight;
-    const barCenterY = barTop + barHeight / 2;
-    const bar = this.add.rectangle(gameWidth / 2, barCenterY, gameWidth, barHeight, 0x0b0d10, 0.95).setDepth(2000).setScrollFactor(0);
-    const barBorder = this.add.rectangle(gameWidth / 2, barTop, gameWidth, 3, 0x3a4a63, 1).setOrigin(0.5, 0).setDepth(2001).setScrollFactor(0);
-
-    // Left section: Level, XP Progress Bar, and Unspent Skill Points
-    const levelText = this.add.text(this.viewportX(20), barTop + 12, 'LVL 1', {
-      color: '#ffdd55',
-      fontSize: '18px',
-      fontStyle: 'bold'
-    }).setOrigin(0, 0).setDepth(2001).setScrollFactor(0).setScale(uiScale);
-
-    const xpBarX = this.viewportX(20);
-    const xpBarY = barTop + 42;
-    const xpBarWidth = 150;
-    const xpBarHeight = 14;
-
-    const xpBarBg = this.add.rectangle(xpBarX, xpBarY, xpBarWidth, xpBarHeight, 0x1a2230, 0.9)
-      .setOrigin(0, 0)
-      .setStrokeStyle(1, 0x3a4a63)
-      .setDepth(2001)
-      .setScrollFactor(0)
-      .setScale(uiScale);
-
-    const xpBarFill = this.add.rectangle(xpBarX, xpBarY, 0, xpBarHeight, 0x00bbff, 1)
-      .setOrigin(0, 0)
-      .setDepth(2002)
-      .setScrollFactor(0)
-      .setScale(uiScale);
-
-    const xpText = this.add.text(this.viewportX(176), xpBarY - 1, '0 / 100 XP', {
-      color: '#cfe8ff',
-      fontSize: '12px',
-      fontStyle: 'bold'
-    }).setOrigin(0, 0).setDepth(2001).setScrollFactor(0).setScale(uiScale);
-
-    const skillPointsText = this.add.text(this.viewportX(20), barTop + 64, 'Skill Points: 0', {
-      color: '#88ffaa',
-      fontSize: '13px',
-      fontStyle: 'bold'
-    }).setOrigin(0, 0).setDepth(2001).setScrollFactor(0).setScale(uiScale);
-
-    const role = this.room?.state.tanks.get(this.room.sessionId)?.role;
-    const abilityIds = ROLE_ABILITY_IDS[isRole(role) ? role : 'healer'];
-    const createSlot = (index: number, abilityId: AbilityId) => {
-      const designX = getAbilitySlotDesignX(index, abilityIds.length);
-      const slotCenterX = this.viewportX(designX);
-      const slotSize = 42;
-      const slotTop = barCenterY - slotSize * uiScale / 2;
-      const slotBg = this.add.rectangle(this.viewportX(designX - 50), barCenterY, slotSize, slotSize, 0x1c2430, 0.9)
-        .setStrokeStyle(2, 0xffffff).setDepth(2001).setScrollFactor(0).setScale(uiScale).setInteractive({ useHandCursor: true });
-      const icon = this.add.graphics().setDepth(2002).setScrollFactor(0);
-      const cooldownOverlay = this.add.rectangle(this.viewportX(designX - 50), slotTop, slotSize, 0, 0x000000, 0.65)
-        .setOrigin(0.5, 0).setDepth(2003).setScrollFactor(0).setScale(uiScale);
-      const titleText = this.add.text(slotCenterX, barTop + 4, '', {
-        color: '#ffffff', fontSize: '11px', fontStyle: 'bold'
-      }).setOrigin(0.5, 0).setDepth(2001).setScrollFactor(0).setScale(uiScale);
-      const abilityLevelText = this.add.text(slotCenterX, barTop + 22, 'Locked', {
-        color: '#aaaaaa', fontSize: '11px', fontStyle: 'bold'
-      }).setOrigin(0.5, 0).setDepth(2001).setScrollFactor(0).setScale(uiScale);
-      const statusText = this.add.text(slotCenterX, barTop + 40, '', {
-        color: '#cfe8ff', fontSize: '10px'
-      }).setOrigin(0.5, 0).setDepth(2001).setScrollFactor(0).setScale(uiScale);
-      const upgradeButtonBg = this.add.rectangle(this.viewportX(designX + 25), barTop + 71, 104, 22, 0x225533, 0.9)
-        .setStrokeStyle(1, 0x44bb66).setDepth(2001).setScrollFactor(0).setScale(uiScale).setInteractive({ useHandCursor: true });
-      const upgradeButtonText = this.add.text(this.viewportX(designX + 25), barTop + 71, 'Learn (1 SP)', {
-        color: '#ffffff', fontSize: '11px', fontStyle: 'bold'
-      }).setOrigin(0.5).setDepth(2002).setScrollFactor(0).setScale(uiScale);
-      const slot = {
-        abilityId, slotBg, icon, cooldownOverlay, titleText, statusText, abilityLevelText,
-        upgradeButtonBg, upgradeButtonText, slotSize, slotTop, slotCenterX, abilityLearned: null as boolean | null
-      };
-      slotBg.on('pointerdown', (pointer?: Phaser.Input.Pointer) => {
-        if (!pointer || (!pointer.wasTouch && pointer.button === 0)) this.activateAbility(slot.abilityId);
-      });
-      slotBg.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-        if (this.isHudTouchTap(pointer, slotBg)) this.activateAbility(slot.abilityId);
-      });
-      upgradeButtonBg.on('pointerdown', (pointer?: Phaser.Input.Pointer) => {
-        if (!pointer || (!pointer.wasTouch && pointer.button === 0)) this.upgradeAbility(slot.abilityId);
-      });
-      upgradeButtonBg.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-        if (this.isHudTouchTap(pointer, upgradeButtonBg)) this.upgradeAbility(slot.abilityId);
-      });
-      return slot;
-    };
-
-    this.abilityHud = {
-      bar,
-      barBorder,
-      levelText,
-      xpBarBg,
-      xpBarFill,
-      xpText,
-      skillPointsText,
-      slots: abilityIds.map((abilityId, index) => createSlot(index, abilityId))
-    };
-    this.rocketTargetHint = this.add.text(gameWidth / 2, 26, 'Select a rocket target (Esc/right-click to cancel)', {
+      } : undefined
+    });
+    document.body.classList.add('goonbash-arena');
+    if (isAndroid) return;
+    this.rocketTargetHint = this.add.text(this.scale.width / 2, 26, 'Select a rocket target (Esc/right-click to cancel)', {
       color: '#ffffff', fontSize: '14px', fontStyle: 'bold', backgroundColor: '#7a251dcc', padding: { x: 8, y: 5 }
-    }).setOrigin(0.5).setDepth(2001).setScrollFactor(0).setScale(uiScale).setVisible(false);
+    }).setOrigin(0.5).setDepth(2001).setScrollFactor(0).setScale(this.viewportScale()).setVisible(false);
   }
 
   private destroyAbilityHud() {
-    this.androidHud?.destroy();
-    this.androidHud = undefined;
+    this.abilityHud?.destroy();
+    this.abilityHud = undefined;
+    document.body.classList.remove('goonbash-arena');
+    this.myAbilityState = null;
     this.healEffectIcons.forEach((icon) => icon.destroy());
     this.healEffectIcons.clear();
     this.cancelRocketTargetSelection();
@@ -2558,114 +2410,6 @@ export class GameScene extends Phaser.Scene {
     this.mortarPreview = undefined;
     this.rocketTargetHint?.destroy();
     this.rocketTargetHint = undefined;
-    if (!this.abilityHud) return;
-    this.abilityHud.bar.destroy();
-    this.abilityHud.barBorder.destroy();
-    this.abilityHud.levelText.destroy();
-    this.abilityHud.xpBarBg.destroy();
-    this.abilityHud.xpBarFill.destroy();
-    this.abilityHud.xpText.destroy();
-    this.abilityHud.skillPointsText.destroy();
-    this.abilityHud.slots.forEach((slot) => {
-      slot.slotBg.destroy();
-      slot.icon.destroy();
-      slot.cooldownOverlay.destroy();
-      slot.titleText.destroy();
-      slot.statusText.destroy();
-      slot.abilityLevelText.destroy();
-      slot.upgradeButtonBg.destroy();
-      slot.upgradeButtonText.destroy();
-    });
-    this.abilityHud = undefined;
-    this.myAbilityState = null;
-  }
-
-  /** Draws a stylized shield glyph (tank) centered at cx/cy within the given icon size. */
-  private drawShieldIcon(g: Phaser.GameObjects.Graphics, cx: number, cy: number, size: number) {
-    const w = size * 0.7;
-    const h = size * 0.9;
-    g.lineStyle(4, 0xffffff, 1);
-    g.fillStyle(0xffffff, 0.15);
-    g.beginPath();
-    g.moveTo(cx - w / 2, cy - h / 2 + h * 0.15);
-    g.lineTo(cx - w / 2, cy + h * 0.1);
-    g.lineTo(cx, cy + h / 2);
-    g.lineTo(cx + w / 2, cy + h * 0.1);
-    g.lineTo(cx + w / 2, cy - h / 2 + h * 0.15);
-    g.lineTo(cx, cy - h / 2);
-    g.closePath();
-    g.fillPath();
-    g.strokePath();
-  }
-
-  /** Draws stacked dashed lines (damagedealer) symbolizing rapid shots, centered at cx/cy within the given icon size. */
-  private drawRapidFireIcon(g: Phaser.GameObjects.Graphics, cx: number, cy: number, size: number) {
-    g.lineStyle(4, 0xffffff, 1);
-    const dashLen = size * 0.55;
-    const gapY = size * 0.28;
-    for (let i = -1; i <= 1; i++) {
-      g.beginPath();
-      g.moveTo(cx - dashLen / 2, cy + i * gapY);
-      g.lineTo(cx + dashLen / 2, cy + i * gapY);
-      g.strokePath();
-    }
-  }
-
-  /** Draws a glyph for the selected ability. */
-  private drawAbilityIcon(g: Phaser.GameObjects.Graphics, abilityId: AbilityId, cx: number, cy: number, size: number) {
-    g.clear();
-    if (abilityId === 'healer-aura') drawWrench(g, cx, cy, size);
-    else if (abilityId === 'healer-rescue-impulse') {
-      g.lineStyle(2, 0xffffff).strokeCircle(cx, cy, size * 0.38);
-      g.fillStyle(0x44dd88);
-      g.fillRect(cx - size * 0.08, cy - size * 0.26, size * 0.16, size * 0.52);
-      g.fillRect(cx - size * 0.26, cy - size * 0.08, size * 0.52, size * 0.16);
-    } else if (abilityId === 'healer-speed') {
-      g.fillStyle(0xffffff, 1);
-      g.beginPath();
-      g.moveTo(cx + 2, cy - size * 0.45);
-      g.lineTo(cx - size * 0.35, cy + 1);
-      g.lineTo(cx - 1, cy + 1);
-      g.lineTo(cx - 5, cy + size * 0.45);
-      g.lineTo(cx + size * 0.35, cy - 4);
-      g.lineTo(cx + 3, cy - 4);
-      g.closePath();
-      g.fillPath();
-    } else if (abilityId === 'tank-shield') {
-      this.drawShieldIcon(g, cx, cy, size);
-    } else if (abilityId === 'tank-barricade') {
-      g.fillStyle(0x9aa7ad, 1);
-      g.fillRect(cx - size * 0.36, cy - size * 0.18, size * 0.72, size * 0.36);
-      g.lineStyle(2, 0xffffff, 1);
-      g.lineBetween(cx - size * 0.2, cy - size * 0.16, cx - size * 0.2, cy + size * 0.16);
-      g.lineBetween(cx, cy - size * 0.16, cx, cy + size * 0.16);
-      g.lineBetween(cx + size * 0.2, cy - size * 0.16, cx + size * 0.2, cy + size * 0.16);
-    } else if (abilityId === 'tank-protection-dome') {
-      g.fillStyle(0x71d9ff, 0.22).fillCircle(cx, cy, size * 0.36);
-      g.lineStyle(3, 0xffffff, 1).strokeCircle(cx, cy, size * 0.36);
-      g.lineStyle(2, 0xffffff, 0.9).lineBetween(cx - size * 0.28, cy + size * 0.2, cx + size * 0.28, cy + size * 0.2);
-    } else if (abilityId === 'damagedealer-mortar') {
-      const scale = size / 42;
-      g.fillStyle(0x202632).fillCircle(cx, cy + 2 * scale, size * 0.3);
-      g.lineStyle(2 * scale, 0xffdd88).strokeCircle(cx, cy + 2 * scale, size * 0.3);
-      g.lineStyle(3 * scale, 0xffaa33).lineBetween(cx + 5 * scale, cy - 8 * scale, cx + 9 * scale, cy - 14 * scale);
-      g.lineBetween(cx + 9 * scale, cy - 14 * scale, cx + 15 * scale, cy - 12 * scale);
-    } else if (abilityId === 'damagedealer-rapidfire') this.drawRapidFireIcon(g, cx, cy, size);
-    else if (abilityId === 'scout-weitsicht') drawBinocularIcon(g, cx, cy, size);
-    else if (abilityId === 'scout-offroad') drawOffroadIcon(g, cx, cy, size);
-    else if (abilityId === 'scout-shockshot') drawShockIcon(g, cx, cy, size);
-    else {
-      g.fillStyle(0xffffff, 1);
-      g.beginPath();
-      g.moveTo(cx + size * 0.45, cy);
-      g.lineTo(cx - size * 0.35, cy - size * 0.25);
-      g.lineTo(cx - size * 0.2, cy);
-      g.lineTo(cx - size * 0.35, cy + size * 0.25);
-      g.closePath();
-      g.fillPath();
-      g.lineStyle(3, 0xffffff, 1);
-      g.lineBetween(cx - size * 0.15, cy, cx - size * 0.48, cy);
-    }
   }
 
   private activateRoleAbility(index: number) {
@@ -2686,13 +2430,8 @@ export class GameScene extends Phaser.Scene {
     if (!myTank || myTank.state === 'dead') return;
     const ability = myTank.abilities?.get(abilityId);
     if (!ability || ability.level <= 0 || Date.now() < ability.cooldownEndsAt) return;
-    if (abilityId === 'damagedealer-homing-rocket' || abilityId === 'damagedealer-mortar'
-      || abilityId === 'tank-barricade' || abilityId === 'scout-shockshot' || abilityId === 'healer-rescue-impulse') {
-      const selection = abilityId === 'damagedealer-mortar' ? 'mortar'
-        : abilityId === 'tank-barricade' ? 'barricade'
-          : abilityId === 'scout-shockshot' ? 'shock'
-            : abilityId === 'healer-rescue-impulse' ? 'rescue' : 'rocket';
-      this.weaponSelection = nextWeaponSelection(this.weaponSelection, selection);
+    if (isTargetedAbility(abilityId)) {
+      this.weaponSelection = nextWeaponSelection(this.weaponSelection, ABILITY_SELECTIONS[abilityId]);
       this.touchAim = undefined;
       if (this.weaponSelection) this.refreshWeaponTargeting();
       else this.cancelRocketTargetSelection();
@@ -2708,6 +2447,7 @@ export class GameScene extends Phaser.Scene {
     this.rocketTargetHint?.setVisible(false);
     this.mortarPreview?.clear();
     applyWeaponCursor(this.game.canvas, null);
+    this.abilityHud?.setWeaponCursor(null);
   }
 
   private canConfirmTouchAim() {
@@ -2746,7 +2486,10 @@ export class GameScene extends Phaser.Scene {
       this.cancelRocketTargetSelection();
       return;
     }
-    applyWeaponCursor(this.game.canvas, isAndroid ? null : this.weaponSelection);
+    if (!isAndroid) {
+      applyWeaponCursor(this.game.canvas, this.weaponSelection);
+      this.abilityHud?.setWeaponCursor(this.weaponSelection);
+    }
     this.rocketTargetHint?.setVisible(true).setText(this.weaponSelection === 'mortar'
       ? 'Select Mortar ground point (Esc/right-click to cancel)'
       : this.weaponSelection === 'barricade'
@@ -2768,8 +2511,8 @@ export class GameScene extends Phaser.Scene {
     const preview = this.mortarPreview ?? this.add.graphics().setDepth(950);
     this.mortarPreview = preview;
     preview.lineStyle(2, barricadeSelection ? 0x9ca9ad : 0xffdd88, 0.5).strokeCircle(tank.x, tank.y, range);
-    if (!point || (!isAndroid && (!this.input.manager.isOver || this.fog?.contains(pointer)
-      || pointer.y >= this.scale.height - GameScene.HUD_BAR_HEIGHT))) return;
+    if (!point || (!isAndroid && (!this.input.manager.isOver || this.fog?.contains(pointer) ||
+      this.isAbilityHudPoint(pointer)))) return;
     if (barricadeSelection) {
       const valid = barricadePointRejection(tank, point.worldX, point.worldY, range) === null;
       const placement = barricadePlacementAt({ x: point.worldX, y: point.worldY });
@@ -2792,83 +2535,9 @@ export class GameScene extends Phaser.Scene {
 
   /** Redraws each role ability's independent level, cooldown, and activation state. */
   private refreshAbilityHud() {
-    if (isAndroid) {
-      if (this.myAbilityState) {
-        const alive = this.isMatchActive() && this.room?.state.tanks.get(this.room.sessionId)?.state !== 'dead'
-          && this.room?.connection?.isOpen;
-        this.androidHud?.update(this.myAbilityState, this.weaponSelection, this.canConfirmTouchAim(), !!alive);
-      }
-      return;
-    }
-    if (!this.abilityHud || !this.myAbilityState) return;
-    const { role, level, xp, skillPoints, abilities } = this.myAbilityState;
-    const roleAbilityIds = ROLE_ABILITY_IDS[role as Role];
-    if (!roleAbilityIds) return;
-    if (this.abilityHud.slots.length !== roleAbilityIds.length) {
-      const currentState = this.myAbilityState;
-      this.destroyAbilityHud();
-      this.myAbilityState = currentState;
-      this.createAbilityHud();
-    }
-    this.abilityHud.slots.forEach((slot, index) => {
-      const abilityId = roleAbilityIds[index];
-      if (abilityId) slot.abilityId = abilityId;
-    });
-    const now = Date.now();
-    this.abilityHud.levelText.setText(`LVL ${level}`);
-    const requiredXp = getRequiredXpForNextLevel(level);
-    const xpFraction = requiredXp > 0 ? Math.min(1, Math.max(0, xp / requiredXp)) : 0;
-    const xpBarMaxWidth = 150;
-    this.abilityHud.xpBarFill.setSize(xpBarMaxWidth * xpFraction, 14);
-    this.abilityHud.xpText.setText(`${xp} / ${requiredXp} XP`);
-    this.abilityHud.skillPointsText.setText(`Skill Points: ${skillPoints}`);
-
-    this.abilityHud.slots.forEach((slot, index) => {
-      const abilityId = slot.abilityId;
-      const definition = getAbilityDefinition(abilityId);
-      const ability = abilities.get(abilityId) ?? { level: 0, cooldownEndsAt: 0, cooldownMax: 0, activeUntil: 0 };
-      const keyLabel = ABILITY_KEYS[index];
-      slot.titleText.setText(`${definition.name.toUpperCase()} (${keyLabel})`);
-      slot.slotBg.setStrokeStyle(2, this.resolveRoleVisual(role).color);
-      this.drawAbilityIcon(slot.icon, abilityId, slot.slotBg.x, slot.slotBg.y, slot.slotSize * this.viewportScale());
-
-      const abilityStatus = getAbilityHudStatus(ability, now);
-      const remainingMs = abilityStatus.remainingMs;
-      slot.cooldownOverlay.setSize(slot.slotSize, slot.slotSize * abilityStatus.cooldownFraction);
-      const learned = ability.level > 0;
-      slot.statusText.setText(
-        abilityStatus.state === 'locked' ? 'LOCKED' :
-          abilityStatus.state === 'active' ? 'ACTIVE' :
-            abilityStatus.state === 'cooldown' ? `${Math.ceil(remainingMs / 1000)}s` : 'READY'
-      );
-      if (slot.abilityLearned !== learned) {
-        if (learned) {
-          slot.slotBg.setInteractive({ useHandCursor: true }).setAlpha(1);
-          slot.icon.setAlpha(1);
-        } else {
-          slot.slotBg.disableInteractive().setAlpha(0.55);
-          slot.icon.setAlpha(0.45);
-        }
-        slot.abilityLearned = learned;
-      }
-      if (ability.level <= 0) {
-        slot.abilityLevelText.setText('Locked').setColor('#aaaaaa');
-      } else if (ability.level >= MAX_ABILITY_LEVEL) {
-        slot.abilityLevelText.setText(`Lv. ${ability.level} (MAX)`).setColor('#ffdd55');
-      } else {
-        slot.abilityLevelText.setText(`Lv. ${ability.level} / ${MAX_ABILITY_LEVEL}`).setColor('#ffffff');
-      }
-      const canUpgrade = skillPoints > 0 && ability.level < MAX_ABILITY_LEVEL;
-      slot.upgradeButtonText.setText(ability.level >= MAX_ABILITY_LEVEL ? 'Maxed' : ability.level <= 0 ? 'Learn (1 SP)' : '+ Upgrade');
-      if (canUpgrade) {
-        slot.upgradeButtonBg.setFillStyle(0x227744, 1).setStrokeStyle(1, 0x44ee77);
-        if (slot.upgradeButtonBg.input) slot.upgradeButtonBg.input.cursor = 'pointer';
-        slot.upgradeButtonText.setColor('#ffffff');
-      } else {
-        slot.upgradeButtonBg.setFillStyle(0x22262a, 0.8).setStrokeStyle(1, 0x444d58);
-        if (slot.upgradeButtonBg.input) slot.upgradeButtonBg.input.cursor = 'default';
-        slot.upgradeButtonText.setColor('#778899');
-      }
-    });
+    if (!this.myAbilityState) return;
+    const tank = this.room?.state.tanks.get(this.room.sessionId);
+    const alive = this.isMatchActive() && !!tank && tank.state !== 'dead' && (!isAndroid || this.room.connection?.isOpen);
+    this.abilityHud?.update(this.myAbilityState, this.weaponSelection, isAndroid && this.canConfirmTouchAim(), !!alive);
   }
 }

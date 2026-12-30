@@ -1,3 +1,4 @@
-canvas.goonbash-weapon-targeting {
+.goonbash-weapon-targeting,
+#ability-hud.goonbash-weapon-targeting button {
   cursor: var(--goonbash-weapon-cursor) !important;
 }

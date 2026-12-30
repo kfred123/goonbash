@@ -1,0 +1,211 @@
+body.goonbash-arena #deployment-badge {
+  display: none;
+}
+
+#ability-hud {
+  --hud-edge: 8px;
+  --hud-gap: 6px;
+  --hud-size: 48px;
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+  color: #eef4fa;
+  font: 12px system-ui, sans-serif;
+}
+
+#ability-hud [hidden], #ability-hud .is-hidden {
+  display: none;
+}
+
+#ability-hud button {
+  box-sizing: border-box;
+  min-width: var(--hud-size);
+  min-height: var(--hud-size);
+  padding: 4px 8px;
+  border: 1px solid #6eafa7;
+  border-radius: 6px;
+  background: #15252f;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#ability-hud button:disabled {
+  cursor: default;
+  color: #a6b3c4;
+  background: #26333e;
+  border-color: #617180;
+}
+
+#ability-hud button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+#ability-hud button, .ability-hud-progress, .ability-hud-aim > div {
+  pointer-events: auto;
+}
+
+#ability-hud svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ability-hud-slots {
+  position: absolute;
+  bottom: var(--hud-edge);
+  right: var(--hud-edge);
+  display: grid;
+  grid: repeat(2, var(--hud-size)) / repeat(2, var(--hud-size));
+  gap: var(--hud-gap);
+}
+
+#ability-hud .ability-hud-slots > button {
+  position: relative;
+  padding: 0;
+  background-image: linear-gradient(to top, #90accc29 var(--skill-cooldown, 0%), transparent 0);
+}
+
+.ability-hud-slots > :nth-child(1) { grid-area: 2 / 1; }
+.ability-hud-slots > :nth-child(2) { grid-area: 1 / 2; }
+.ability-hud-slots > :nth-child(3) { grid-area: 2 / 2; }
+
+.ability-hud-slots > button[data-state='active'],
+.ability-hud-slots > button[data-state='aiming'] {
+  box-shadow: inset 0 0 0 2px #84ebbe;
+}
+
+.ability-hud-slots kbd,
+.ability-hud-skill-level,
+.ability-hud-skill-status,
+#ability-hud .ability-hud-skill-lock {
+  position: absolute;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.ability-hud-slots kbd { top: 3px; left: 3px; }
+.ability-hud-skill-level { bottom: 3px; right: 3px; }
+.ability-hud-skill-status { bottom: 3px; left: 3px; }
+#ability-hud .ability-hud-skill-lock { width: 11px; height: 11px; bottom: 2px; right: 2px; }
+
+.ability-hud-upgrades {
+  position: absolute;
+  bottom: var(--hud-edge);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: var(--hud-gap);
+}
+
+#ability-hud-upgrade-menu {
+  display: flex;
+  gap: var(--hud-gap);
+}
+
+#ability-hud-upgrade-menu button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  padding: 1px 5px;
+}
+
+#ability-hud .ability-hud-upgrade-trigger,
+#ability-hud-upgrade-menu button:not(:disabled) {
+  background: #233d35;
+  color: #c9f8df;
+}
+
+#ability-hud .ability-hud-upgrade-trigger {
+  min-width: 58px;
+  font-weight: 700;
+}
+
+.ability-hud-upgrade-trigger > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#ability-hud .ability-hud-upgrade-trigger svg { width: 13px; height: 13px; }
+
+.ability-hud-progress,
+.ability-hud-aim > div {
+  box-sizing: border-box;
+  padding: 4px 6px;
+  border: 1px solid #526c7c;
+  border-radius: 5px;
+  background: #19262e;
+}
+
+.ability-hud-progress {
+  position: absolute;
+  bottom: var(--hud-edge);
+  left: var(--hud-edge);
+  display: grid;
+  grid-template-columns: 35px auto;
+  grid-template-areas: 'level level' 'bar xp' 'points points';
+  align-items: center;
+  gap: 2px 4px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.ability-hud-progress > span:first-child { grid-area: level; font-weight: bold; }
+.ability-hud-progress > span:nth-of-type(2) { grid-area: xp; }
+.ability-hud-progress > span:last-child { grid-area: points; color: #b7f4ce; }
+.ability-hud-progress progress {
+  grid-area: bar;
+  width: 100%;
+  height: 6px;
+  appearance: none;
+}
+.ability-hud-progress progress::-webkit-progress-bar { background: #415461; border-radius: 2px; }
+.ability-hud-progress progress::-webkit-progress-value { background: #84ebbe; border-radius: 2px; }
+.ability-hud-progress progress::-moz-progress-bar { background: #84ebbe; border-radius: 2px; }
+
+.ability-hud-aim,
+#ability-hud .ability-hud-leave {
+  position: absolute;
+  left: var(--hud-edge);
+  bottom: calc(var(--hud-edge) + var(--hud-size) + var(--hud-gap));
+}
+
+.ability-hud-aim {
+  display: grid;
+  gap: var(--hud-gap);
+  grid-template-columns: auto auto;
+  justify-content: start;
+  max-width: 205px;
+}
+.ability-hud-aim > div { grid-column: 1 / -1; }
+
+@media (max-width: 600px) {
+  .ability-hud-aim,
+  #ability-hud .ability-hud-leave {
+    bottom: calc(var(--hud-edge) + 2 * (var(--hud-size) + var(--hud-gap)));
+  }
+}
+
+@media (max-width: 320px) {
+  .ability-hud-progress {
+    bottom: calc(var(--hud-edge) + 2 * (var(--hud-size) + var(--hud-gap)));
+  }
+  .ability-hud-aim,
+  #ability-hud .ability-hud-leave {
+    bottom: calc(var(--hud-edge) + 3 * (var(--hud-size) + var(--hud-gap)));
+  }
+}

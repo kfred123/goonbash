@@ -4,8 +4,16 @@ import { ROLE_ABILITY_IDS, barricadePointRejection, mortarPointRejection, getAbi
 export type WeaponSelection = "rocket" | "mortar" | "barricade" | "shock" | "rescue" | null;
 export const ABILITY_KEYS = ["SPACE", "E", "R"] as const;
 
-export function getAbilitySlotDesignX(index: number, count: number): number {
-  return 280 + (index + 0.5) * (500 / count);
+export const ABILITY_SELECTIONS = {
+  "damagedealer-homing-rocket": "rocket",
+  "damagedealer-mortar": "mortar",
+  "tank-barricade": "barricade",
+  "scout-shockshot": "shock",
+  "healer-rescue-impulse": "rescue"
+} satisfies Partial<Record<AbilityId, Exclude<WeaponSelection, null>>>;
+
+export function isTargetedAbility(id: AbilityId): id is keyof typeof ABILITY_SELECTIONS {
+  return id in ABILITY_SELECTIONS;
 }
 
 export function nextWeaponSelection(current: WeaponSelection, requested: Exclude<WeaponSelection, null>): WeaponSelection {

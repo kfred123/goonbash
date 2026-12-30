@@ -5,6 +5,7 @@
 <title>Rescue Impulse integration checks</title>
 <style>
   body { background: #151c28; color: white; font: 14px system-ui; margin: 8px; }
+  #preview { position: relative; width: max-content; }
   canvas { display: block; touch-action: none; }
   pre { white-space: pre-wrap; }
 </style>
@@ -17,6 +18,7 @@
   import { GameState, INVALID_TARGET_MESSAGE, Minion, Tank } from 'shared';
   import { GameScene } from '../src/GameScene.ts';
   import { getWeaponCursor } from '../src/weaponTargeting.ts';
+  import { canvasPoint, controlsFitCanvas, levelUpButton, skillButtons, upgradeButtons } from './hudFixture.js';
 
   const checks = [];
   function check(condition, label) {
@@ -69,21 +71,26 @@
         const clickWorld = (x, y) =>
           this.handlePointerClick({ x: 100, y: 150, worldX: x, worldY: y, button: 0 });
         const rescue = healer.abilities.get('healer-rescue-impulse');
-        check(this.abilityHud.slots.length === 3 && this.abilityHud.slots[2].abilityId === 'healer-rescue-impulse',
+        const skills = skillButtons();
+        const upgrades = upgradeButtons();
+        check(skills.length === 3 && skills[2].dataset.ability === 'healer-rescue-impulse',
           'Healer has an independent third R slot');
-        check(this.abilityHud.slots[2].titleText.text === 'RETTUNGSIMPULS (R)'
-          && this.abilityHud.slots[2].icon.commandBuffer.length > 0,
-          'Third slot shows its R label and a drawn medical icon');
+        check(skills[2].getAttribute('aria-label') === 'Activate Rettungsimpuls'
+          && skills[2].querySelector('kbd')?.textContent === 'R' && skills[2].querySelector('svg path'),
+          'Third slot identifies Rettungsimpuls and shows its R label and medical icon');
         key('R');
         check(commands.length === 0 && this.weaponSelection === null, 'Unlearned R does not activate or enter selection');
-        this.abilityHud.slots[2].upgradeButtonBg.emit('pointerdown', { button: 0 });
-        check(commands.at(-1)[0] === 'upgrade_ability' && this.weaponSelection === null,
+        levelUpButton().click();
+        upgrades[2].click();
+        check(commands.at(-1)?.[0] === 'upgrade_ability' &&
+          commands.at(-1)[1].abilityId === 'healer-rescue-impulse' && this.weaponSelection === null,
           'Learn control spends no activation and sends a separate purchase');
         rescue.level = 1;
         healer.skillPoints = 0;
         healer.abilities.get('healer-aura').level = 1;
         healer.abilities.get('healer-speed').level = 1;
         this.upsertTank(healer, healer.id);
+        this.refreshAbilityHud();
         const image = new Image();
         image.src = getWeaponCursor('rescue').match(/url\("([^"]+)"\)/)[1];
         await image.decode();
@@ -111,7 +118,8 @@
         this.setEntityVisibility(ally.id, true);
         const bounds = this.fog.bounds;
         this.handlePointerClick({ x: bounds.x + 5, y: bounds.y + 5, worldX: ally.x, worldY: ally.y, button: 0 });
-        this.handlePointerClick({ x: 400, y: 580, worldX: ally.x, worldY: ally.y, button: 0 });
+        const hudPoint = canvasPoint(document.querySelector('.ability-hud-progress'), this.scale);
+        this.handlePointerClick({ ...hudPoint, worldX: ally.x, worldY: ally.y, button: 0 });
         check(commands.length === beforeInvalid && this.weaponSelection === 'rescue',
           'HUD and minimap clicks do not confirm a heal');
         const hp = ally.hp;
@@ -154,7 +162,7 @@
         for (const target of [healer, ally]) {
           target.hp = target.maxHp;
           this.upsertTank(target, target.id);
-          this.abilityHud.slots[2].slotBg.emit('pointerdown', { button: 0 });
+          skills[2].click();
           clickWorld(target.x, target.y);
           check(commands.at(-1)[1].targetId === target.id && cursorCleared(),
             `Full-HP ${target.id} remains selectable through the HUD`);
@@ -188,18 +196,17 @@
             `Moving ally is targeted at the rendered position at ${zoom}x zoom`);
           displayed.setPosition(ally.x, ally.y);
         }
+        healer.skillPoints = 1;
+        this.upsertTank(healer, healer.id);
+        this.refreshAbilityHud();
+        levelUpButton().click();
         for (const [width, height] of [[800, 600], [320, 240], [1200, 800]]) {
           this.scale.resize(width, height);
           this.handleResize();
-          const regions = this.abilityHud.slots.map(slot => slot.upgradeButtonBg.getBounds());
-          check(regions.every((region, index) => region.left >= 0 && region.right <= width
-            && (index === 0 || region.left > regions[index - 1].right)),
-            `Three Healer purchase controls stay separate in a ${width}px viewport`);
-          const activations = this.abilityHud.slots.map(slot => slot.slotBg.getBounds());
-          check(activations.every(activation => regions.every(purchase =>
-            !Phaser.Geom.Intersects.RectangleToRectangle(activation, purchase))),
-            `Healer activation and purchase controls do not overlap in a ${width}px viewport`);
+          check(controlsFitCanvas(this.game.canvas, [...skills, ...upgrades, levelUpButton()]),
+            `Healer activation and purchase controls fit without overlapping at ${width}px`);
         }
+        levelUpButton().click();
         this.scale.resize(800, 600);
         this.handleResize();
         key('R');

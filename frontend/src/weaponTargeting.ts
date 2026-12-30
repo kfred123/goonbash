@@ -12,14 +12,14 @@ export function getWeaponCursor(selection: WeaponSelection): string | null {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${hotspot}, crosshair`;
 }
 
-export function applyWeaponCursor(canvas: HTMLCanvasElement, selection: WeaponSelection): void {
+export function applyWeaponCursor(element: HTMLElement, selection: WeaponSelection): void {
   const cursor = getWeaponCursor(selection);
   if (cursor) {
-    canvas.style.setProperty("--goonbash-weapon-cursor", cursor);
-    canvas.classList.add("goonbash-weapon-targeting");
+    element.style.setProperty("--goonbash-weapon-cursor", cursor);
+    element.classList.add("goonbash-weapon-targeting");
   } else {
-    canvas.classList.remove("goonbash-weapon-targeting");
-    canvas.style.removeProperty("--goonbash-weapon-cursor");
+    element.classList.remove("goonbash-weapon-targeting");
+    element.style.removeProperty("--goonbash-weapon-cursor");
   }
 }
 
