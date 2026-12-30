@@ -1,3 +1,7 @@
+body.goonbash-arena #deployment-badge {
+  display: none;
+}
+
 #ability-hud {
   --hud-edge: 8px;
   --hud-gap: 6px;

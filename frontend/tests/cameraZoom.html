@@ -20,6 +20,7 @@
   import { Client } from 'colyseus.js';
   import { GameState, Minion, Tank } from 'shared';
   import { GameScene } from '../src/GameScene.ts';
+  import { canvasPoint, levelUpButton, skillButtons, upgradeButtons } from './hudFixture.js';
 
   const live = new URLSearchParams(location.search).has('live');
   if (live) document.body.classList.add('live');
@@ -58,12 +59,16 @@
     return event;
   }
   const activeTouches = new Map();
-  function touch(canvas, type, id, x, y) {
+  function touch(canvas, type, id, x, y, target = canvas) {
     const bounds = canvas.getBoundingClientRect();
     const clientX = bounds.left + x;
     const clientY = bounds.top + y;
+    const pointerPhase = { touchstart: 'pointerdown', touchmove: 'pointermove', touchend: 'pointerup', touchcancel: 'pointercancel' };
+    target.dispatchEvent(new PointerEvent(pointerPhase[type], {
+      bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id, clientX, clientY
+    }));
     const changed = new Touch({
-      identifier: id, target: canvas, clientX, clientY,
+      identifier: id, target, clientX, clientY,
       pageX: clientX + window.scrollX, pageY: clientY + window.scrollY
     });
     if (type === 'touchstart' || type === 'touchmove') activeTouches.set(id, changed);
@@ -72,7 +77,7 @@
     const event = new TouchEvent(type, {
       bubbles: true, cancelable: true, touches, targetTouches: touches, changedTouches: [changed]
     });
-    canvas.dispatchEvent(event);
+    target.dispatchEvent(event);
     return event;
   }
 
@@ -116,10 +121,14 @@
           state, sessionId: local.id, send: (...args) => commands.push(args),
           removeAllListeners() {}, leave: async () => {}
         };
+        const badge = document.createElement('div');
+        badge.id = 'deployment-badge';
+        document.body.append(badge);
         this.createArena('Camera checks');
         this.arenaStarted = true;
         state.tanks.forEach((tank, id) => this.upsertTank(tank, id));
         await nextFrame();
+        check(getComputedStyle(badge).display === 'none', 'Deployment badge cannot cover the browser ability overlay');
 
         const world = this.cameras.main;
         const ui = this.uiCamera;
@@ -188,28 +197,34 @@
         check(commands.length === beforeThree && world.zoom === 1,
           'An extra finger cannot resume a pinch or issue a command');
 
-        const touchRocket = this.abilityHud.slots[1].slotBg;
+        const touchRocket = skillButtons()[1];
+        const touchUpgrade = upgradeButtons()[0];
+        for (const button of [touchRocket, touchUpgrade]) button.setPointerCapture = () => {};
+        const touchControl = (target, type, id, point = target) => {
+          const { x, y } = canvasPoint(point, this.scale);
+          touch(this.game.canvas, type, id, x, y, target);
+        };
         const beforeHudPinch = commands.length;
         touch(this.game.canvas, 'touchstart', 9, 200, 250);
-        touch(this.game.canvas, 'touchstart', 10, touchRocket.x, touchRocket.y);
-        touch(this.game.canvas, 'touchend', 10, touchRocket.x, touchRocket.y);
+        touchControl(touchRocket, 'touchstart', 10);
+        touchControl(touchRocket, 'touchend', 10);
         touch(this.game.canvas, 'touchend', 9, 200, 250);
         check(commands.length === beforeHudPinch && !this.weaponSelection && world.zoom === 1,
           'A second touch on the HUD neither activates the ability nor zooms');
-        touch(this.game.canvas, 'touchstart', 11, touchRocket.x, touchRocket.y);
+        touchControl(touchRocket, 'touchstart', 11);
         touch(this.game.canvas, 'touchstart', 12, 200, 250);
         touch(this.game.canvas, 'touchend', 12, 200, 250);
-        touch(this.game.canvas, 'touchend', 11, touchRocket.x, touchRocket.y);
+        touchControl(touchRocket, 'touchend', 11);
         check(commands.length === beforeHudPinch && !this.weaponSelection && world.zoom === 1,
           'A HUD touch followed by another finger does not activate or zoom');
-        const touchUpgrade = this.abilityHud.slots[0].upgradeButtonBg;
-        touch(this.game.canvas, 'touchstart', 18, touchRocket.x, touchRocket.y);
-        touch(this.game.canvas, 'touchend', 18, touchUpgrade.x, touchUpgrade.y);
+        levelUpButton().click();
+        touchControl(touchRocket, 'touchstart', 18);
+        touchControl(touchRocket, 'touchend', 18, touchUpgrade);
         check(commands.length === beforeHudPinch && !this.weaponSelection,
           'A HUD touch released on a different button activates neither control');
-        touch(this.game.canvas, 'touchstart', 13, touchRocket.x, touchRocket.y);
+        touchControl(touchRocket, 'touchstart', 13);
         check(!this.weaponSelection, 'A touch on an ability waits for release');
-        touch(this.game.canvas, 'touchend', 13, touchRocket.x, touchRocket.y);
+        touchControl(touchRocket, 'touchend', 13);
         check(this.weaponSelection === 'rocket', 'A single-finger HUD tap selects the ability');
         const touchEnemyX = (enemy.x - world.scrollX - world.width / 2) * world.zoom + world.width / 2;
         const touchEnemyY = (enemy.y - world.scrollY - world.height / 2) * world.zoom + world.height / 2;
@@ -226,11 +241,12 @@
           commands.at(-1)?.[1]?.targetId === enemy.id && this.attackMarkers.at(-1)?.targetId === enemy.id,
           'A single-finger tap attacks and marks the enemy under it');
         const beforeTouchUpgrade = commands.length;
-        touch(this.game.canvas, 'touchstart', 16, touchUpgrade.x, touchUpgrade.y);
+        touchControl(touchUpgrade, 'touchstart', 16);
         check(commands.length === beforeTouchUpgrade, 'A touch on an upgrade waits for release');
-        touch(this.game.canvas, 'touchend', 16, touchUpgrade.x, touchUpgrade.y);
+        touchControl(touchUpgrade, 'touchend', 16);
         check(commands.length === beforeTouchUpgrade + 1 && commands.at(-1)?.[0] === 'upgrade_ability',
           'A single-finger tap upgrades the chosen ability');
+        levelUpButton().click();
         const gesture = new Event('gesturestart', { bubbles: true, cancelable: true });
         this.game.canvas.dispatchEvent(gesture);
         check(gesture.defaultPrevented, 'Platform touch gestures on the match canvas are isolated');
@@ -246,7 +262,7 @@
           'Plain wheel zooms out');
         const bounds = this.fog.bounds;
         for (const point of [
-          { x: 300, y: 590 },
+          canvasPoint(touchRocket, this.scale),
           { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 },
           { x: this.statusText.getBounds().centerX, y: this.statusText.getBounds().centerY },
           { x: this.arenaTitle.getBounds().centerX, y: this.arenaTitle.getBounds().centerY }
@@ -309,18 +325,20 @@
             this.mortarPreview?.commandBuffer.length > 0, `Mortar preview follows the world pointer at ${zoom}x`);
           this.cancelRocketTargetSelection();
         }
+        const initialSlot = touchRocket.getBoundingClientRect();
         world.setZoom(2);
         await nextFrame();
         check(ui.zoom === 1 && ui.scrollX === 0 && ui.scrollY === 0, 'HUD camera remains unzoomed and stationary');
-        check([
-          this.statusText, this.arenaTitle, this.abilityHud.bar, this.abilityHud.slots[0].slotBg,
-          this.fog.minimap
-        ].every(onUiOnly), 'Status, title, ability HUD and minimap render only on the HUD camera');
+        check([this.statusText, this.arenaTitle, this.fog.minimap].every(onUiOnly),
+          'Status, title and minimap render only on the HUD camera');
+        const zoomedSlot = touchRocket.getBoundingClientRect();
+        check(initialSlot.x === zoomedSlot.x && initialSlot.y === zoomedSlot.y &&
+          initialSlot.width === zoomedSlot.width && initialSlot.height === zoomedSlot.height,
+          'DOM abilities stay at their screen-space positions and sizes under world zoom');
         check([this.tankSprites.get(local.id), this.fog.worldFog].every(onWorldOnly),
           'Tanks and world fog render only on the arena camera');
 
-        const rocketSlot = this.abilityHud.slots[1].slotBg;
-        click(this.game.canvas, rocketSlot.x, rocketSlot.y);
+        touchRocket.click();
         check(this.weaponSelection === 'rocket', 'Rocket HUD button remains clickable at 2x zoom');
         const beforeMinimap = commands.length;
         click(this.game.canvas, bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
@@ -332,11 +350,11 @@
         check(commands.at(-1)?.[0] === 'activate_ability' &&
           commands.at(-1)?.[1]?.abilityId === 'damagedealer-homing-rocket' &&
           commands.at(-1)?.[1]?.targetId === enemy.id, 'Rocket targets the enemy under the pointer');
-        const upgrade = this.abilityHud.slots[0].upgradeButtonBg;
-        click(this.game.canvas, upgrade.x, upgrade.y);
+        levelUpButton().click();
+        touchUpgrade.click();
         check(commands.at(-1)?.[0] === 'upgrade_ability', 'Upgrade HUD button remains clickable at 2x zoom');
-        const mortarSlot = this.abilityHud.slots[2].slotBg;
-        click(this.game.canvas, mortarSlot.x, mortarSlot.y);
+        levelUpButton().click();
+        skillButtons()[2].click();
         check(this.weaponSelection === 'mortar', 'Mortar HUD button remains clickable at 2x zoom');
         mouse(this.game.canvas, 'mousemove', 320, 320, 0);
         this.refreshWeaponTargeting();
@@ -353,8 +371,7 @@
         local.role = 'scout';
         this.upsertTank(local, local.id);
         this.refreshAbilityHud();
-        const shockSlot = this.abilityHud.slots[2].slotBg;
-        click(this.game.canvas, shockSlot.x, shockSlot.y);
+        skillButtons()[2].click();
         check(this.weaponSelection === 'shock', 'Shock HUD button remains clickable at 2x zoom');
         click(this.game.canvas, enemyX, enemyY);
         check(commands.at(-1)?.[0] === 'activate_ability' &&
@@ -382,6 +399,7 @@
         const endedWheel = wheel(this.game.canvas, 300, 250, -100);
         check(!endedWheel.defaultPrevented && world.zoom === 1.7, 'Wheel input is ignored after the match');
         this.showMatchResults(state);
+        check(getComputedStyle(badge).display !== 'none', 'Deployment badge returns after leaving the arena');
         touch(this.game.canvas, 'touchend', 17, 250, 300);
         check(commands.length === beforeMatchEnd && this.touchZoom.contacts.size === 0,
           'Ending a match clears pending touch input without issuing a command');
@@ -404,8 +422,8 @@
         click(this.game.canvas, joinText.x, joinText.y);
         check(commands.length === beforeLobby + 1 && commands.at(-1)[0] === 'change_team',
           'Lobby controls still receive pointer input');
-        const lobbyWheel = wheel(this.game.canvas, 300, 250, -100);
-        check(!lobbyWheel.defaultPrevented && world.zoom === 1, 'Wheel input is ignored in the lobby');
+        const lobbyWheel = wheel(this.game.canvas, 12, 12, -100);
+        check(!lobbyWheel.defaultPrevented && world.zoom === 1, 'Wheel input outside the roster does not zoom or scroll the lobby');
         state.phase = 'started';
         world.setZoom(1.8);
         this.createArena('Fresh match');

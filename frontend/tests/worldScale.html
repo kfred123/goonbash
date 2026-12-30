@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>World scale integration checks</title>
-<style>body { background: #151c28; color: white; font: 16px system-ui; } canvas { max-width: 100%; }</style>
+<style>body { background: #151c28; color: white; font: 16px system-ui; } #preview { position: relative; width: fit-content; max-width: 100%; } canvas { max-width: 100%; }</style>
 <h1>World scale: arena, entities and interaction</h1>
 <pre id="result">Running renderer checks...</pre>
 <div id="preview"></div>
@@ -10,6 +10,7 @@
   import Phaser from 'phaser';
   import { Base, GameState, Minion, Tank, Tower, WORLD_SCALE, WORLD_DIMENSIONS, ARENA_LANES, LANE_BORDER_WIDTH } from 'shared';
   import { GameScene } from '../src/GameScene.ts';
+  import { controlsFitCanvas, skillButtons } from './hudFixture.js';
 
   const checks = [];
   function check(condition, label) {
@@ -58,7 +59,10 @@
         GameScene.prototype.update.call(this, 0, 16);
 
         check(this.cameras.main.zoom === 1, 'Camera zoom stays at 1');
-        check(this.abilityHud.bar.height === 92 && this.abilityHud.levelText.style.fontSize === '18px', 'HUD dimensions and font size stay unchanged');
+        const skills = skillButtons();
+        check(skills.length === 3 && controlsFitCanvas(this.game.canvas, skills) &&
+          getComputedStyle(document.querySelector('.ability-hud-progress')).fontSize === '10px',
+          'HUD keeps its screen-space icon sizes and progression font instead of scaling with world entities');
         for (const [id, sprite] of this.tankSprites) {
           check(sprite.width === WORLD_DIMENSIONS.playerSize && sprite.scaleX === 1, `${id}: nominal world size is applied exactly once`);
           check(close(sprite.chassis.scaleX, 48 / 68) && close(sprite.turret.scaleX, 48 / 68), `${id}: chassis and independent turret are 20 percent larger`);

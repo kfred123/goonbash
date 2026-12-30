@@ -27,9 +27,6 @@ body.android-arena #game-container,
 body.android-waiting #game-container {
   width: 100%;
 }
-body.android-arena #deployment-badge {
-  display: none;
-}
 body.android:not(.android-arena) #game-container canvas {
   touch-action: pan-x pan-y;
 }

@@ -48,8 +48,9 @@ export interface AbilityHudState {
 interface HudActions {
   activate: (id: AbilityId) => void;
   upgrade: (id: AbilityId) => void;
+  cancelTargeting: () => boolean;
+  cancelArenaTouches: () => void;
   android?: {
-    cancel: () => void;
     confirm: () => void;
     leave: () => void;
   };
@@ -84,22 +85,32 @@ export class AbilityHud {
   }> = [];
   private readonly touches = new Set<number>();
   private multipleTouches = false;
+  private touchedHud = false;
   private ignoreMouseUntil = 0;
   private readonly startTouch = (event: PointerEvent) => {
     if (event.pointerType !== 'touch' || !(event.target instanceof Node)) return;
     if (!this.touches.size && !this.container.contains(event.target)) return;
     this.touches.add(event.pointerId);
-    if (this.touches.size > 1) this.multipleTouches = true;
+    this.touchedHud ||= this.element.contains(event.target);
+    if (this.touches.size > 1) {
+      this.multipleTouches = true;
+      if (this.touchedHud) this.actions.cancelArenaTouches();
+    }
     this.ignoreMouseUntil = Date.now() + 500;
   };
   private readonly endTouch = (event: PointerEvent) => {
     if (!this.touches.delete(event.pointerId)) return;
     this.ignoreMouseUntil = Date.now() + 500;
-    if (!this.touches.size) this.multipleTouches = false;
+    if (!this.touches.size) this.multipleTouches = this.touchedHud = false;
   };
 
   constructor(private readonly container: HTMLElement, private readonly actions: HudActions) {
     this.element.id = 'ability-hud';
+    if (!actions.android) {
+      this.element.addEventListener('contextmenu', event => {
+        if (actions.cancelTargeting()) event.preventDefault();
+      });
+    }
     const progress = document.createElement('div');
     progress.className = 'ability-hud-progress';
     this.xp.setAttribute('aria-label', 'Experience toward next level');
@@ -125,11 +136,11 @@ export class AbilityHud {
     this.element.append(progress, this.slots, upgrades);
 
     if (actions.android) {
-      const { cancel, confirm, leave } = actions.android;
+      const { confirm, leave } = actions.android;
       const aiming = document.createElement('div');
       aiming.className = 'ability-hud-aim';
       const hint = document.createElement('div');
-      const cancelButton = this.button('Cancel targeting', cancel, 'Cancel');
+      const cancelButton = this.button('Cancel targeting', actions.cancelTargeting, 'Cancel');
       const confirmButton = this.button('Confirm ground target', confirm, 'Confirm');
       const leaveButton = this.button('Leave match', leave, 'Leave');
       cancelButton.hidden = confirmButton.hidden = hint.hidden = true;
@@ -192,7 +203,7 @@ export class AbilityHud {
 
   readonly cancelTouches = () => {
     this.touches.clear();
-    this.multipleTouches = false;
+    this.multipleTouches = this.touchedHud = false;
     this.ignoreMouseUntil = Date.now() + 500;
   };
 

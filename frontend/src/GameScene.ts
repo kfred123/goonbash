@@ -2380,12 +2380,18 @@ export class GameScene extends Phaser.Scene {
     this.abilityHud = new AbilityHud(container, {
       activate: id => this.activateAbility(id),
       upgrade: id => this.upgradeAbility(id),
+      cancelArenaTouches: () => this.touchZoom.reset(),
+      cancelTargeting: () => {
+        if (!this.weaponSelection) return false;
+        this.cancelRocketTargetSelection();
+        return true;
+      },
       android: isAndroid ? {
-        cancel: () => this.cancelRocketTargetSelection(),
         confirm: () => this.confirmTouchAim(),
         leave: () => this.handleAndroidBack()
       } : undefined
     });
+    document.body.classList.add('goonbash-arena');
     if (isAndroid) return;
     this.rocketTargetHint = this.add.text(this.scale.width / 2, 26, 'Select a rocket target (Esc/right-click to cancel)', {
       color: '#ffffff', fontSize: '14px', fontStyle: 'bold', backgroundColor: '#7a251dcc', padding: { x: 8, y: 5 }
@@ -2395,6 +2401,7 @@ export class GameScene extends Phaser.Scene {
   private destroyAbilityHud() {
     this.abilityHud?.destroy();
     this.abilityHud = undefined;
+    document.body.classList.remove('goonbash-arena');
     this.myAbilityState = null;
     this.healEffectIcons.forEach((icon) => icon.destroy());
     this.healEffectIcons.clear();

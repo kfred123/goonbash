@@ -76,7 +76,7 @@ Recovers arena height without covering any of the arena. The cost is lost horizo
 - Use role abilities in their current order. Keep compact level, lock, active/targeted, and cooldown cues on the icons; do not rely on color alone. Preserve keyboard shortcuts and their labels where applicable. Name controls for assistive technology (for example, `Activate Mortar`, `Learn Mortar`, and `Upgrade Mortar`).
 - Opening or closing the level-up menu does not move skill icons. Hidden controls have no focus or hit target. In overlay layouts the empty space must not block arena input.
 - Keep the server-authoritative flow. Use existing active, locked, cooldown, and level information; render purchase availability independently from activation (a locked ability can be learned and a cooling ability can be upgraded).
-- Share the icon mapping, state cues, and layout across Android and browser. Keep arena bounds and HUD hit testing consistent after resize. Retain the current touch and keyboard targeting flows.
+- Share the icon mapping, state cues, and layout across Android and browser. Keep arena bounds and HUD hit testing consistent after resize. Retain the existing targeting inputs, including right-click cancellation on browser HUD controls, and hide the deployment badge while the arena HUD is present so it cannot cover skill labels.
 
 ## Risks / Trade-offs
 
