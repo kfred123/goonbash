@@ -77,12 +77,13 @@ function routeAroundAlly(self: BotObservation["self"], goal: Point, allies: BotE
   return goal;
 }
 
-function laneObjective(self: BotObservation["self"], allies: BotEntity[]): Point {
+function laneObjective(self: BotObservation["self"], allies: BotEntity[], laneIndex?: number): Point {
   const base = allies.find(ally => ally.kind === "base");
   let nearestDistance = Infinity;
   let goal: Point = self;
   let nearestPath: Point[] | undefined;
-  for (const lane of ARENA_LANES) {
+  const lanes = laneIndex !== undefined && ARENA_LANES[laneIndex] ? [ARENA_LANES[laneIndex]] : ARENA_LANES;
+  for (const lane of lanes) {
     const path = self.team === "blue" ? lane : [...lane].reverse();
     for (let index = 1; index < path.length; index += 1) {
       const from = path[index - 1], to = path[index];
@@ -104,9 +105,25 @@ function laneObjective(self: BotObservation["self"], allies: BotEntity[]): Point
     }
   }
   if (base && nearestPath && !segmentClearsAllies(self, goal, self, [base])) {
-    return nearestPath[1];
+    return orbitBase(self, base, nearestPath[1]);
   }
   return goal;
+}
+
+/**
+ * Steps around the allied base toward the point where the lane's road leaves it.
+ * Each step spans at most 45° on a radius whose chords stay clear of the base.
+ */
+function orbitBase(self: BotObservation["self"], base: BotEntity, laneCorner: Point): Point {
+  const clearance = self.radius + botObstacleRadius(base) + PATH_CLEARANCE;
+  const radius = clearance / Math.cos(Math.PI / 8) + 2;
+  const exitAngle = Math.atan2(laneCorner.y - base.y, laneCorner.x - base.x);
+  const currentAngle = Math.atan2(self.y - base.y, self.x - base.x);
+  let delta = exitAngle - currentAngle;
+  while (delta > Math.PI) delta -= 2 * Math.PI;
+  while (delta <= -Math.PI) delta += 2 * Math.PI;
+  const angle = currentAngle + Math.max(-Math.PI / 4, Math.min(Math.PI / 4, delta));
+  return { x: base.x + Math.cos(angle) * radius, y: base.y + Math.sin(angle) * radius };
 }
 
 function structureThreat(enemies: BotEntity[], allies: BotEntity[]): BotEntity | undefined {
@@ -172,7 +189,8 @@ function defensivePosition({ self, enemies, allies }: BotObservation, structureT
   return { x: threat.x + awayX * safeRange, y: threat.y + awayY * safeRange };
 }
 
-export function decideBot(observation: BotObservation, now: number): BotDecision {
+/** `laneIndex` is the lane the bot committed to; without it the bot follows the nearest lane. */
+export function decideBot(observation: BotObservation, now: number, laneIndex?: number): BotDecision {
   const { self, enemies, allies } = observation;
   const priority = (entity: BotEntity) => {
     if (self.difficulty === "easy") return 0;
@@ -193,7 +211,7 @@ export function decideBot(observation: BotObservation, now: number): BotDecision
     ? routeAroundAlly(self, target, allies) : undefined;
   const command = position ?? (target
     ? approach && (approach.x !== target.x || approach.y !== target.y) ? approach : { targetId: target.id }
-    : routeAroundAlly(self, laneObjective(self, allies), allies));
+    : routeAroundAlly(self, laneObjective(self, allies, laneIndex), allies));
   const moving = "targetId" in command ? !!target && !isWithinRange(self, target, self.fireRange) : !isWithinRange(self, command, 2);
   return {
     command, upgrade: chooseBotUpgrade(self), ability: chooseBotAbility(observation, ordered, moving, now)

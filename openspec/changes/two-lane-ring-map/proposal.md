@@ -12,7 +12,7 @@ The current arena has three lanes of unequal length. The middle lane is about 29
 - Keep the existing road width, border width, clear grass gap between parallel lanes, and grass/road terrain rules. The grass between the lanes stays walkable at the existing grass speed and vision rules.
 - Keep two roadside tower pairs per team per lane at 20% and 40% of the path. The result is 8 towers per team (16 total). At 10% per tower, the existing 80% base-protection cap now matches the full tower count.
 - Keep the per-lane minion cap at 8, giving 16 minions per team.
-- Update bot lane selection so bots no longer depend on a middle lane.
+- Replace nearest-lane bot behavior with a committed, tactical lane choice per life: bots spread across lanes, prefer lanes where their own towers stand or where the team has seen enemy towers fall, with some randomness.
 - Regenerate the arena tilemap for the smaller height. Minimap and camera limits follow the new world size.
 - Out of scope: static obstacles in front of the bases, as seen in the original game. These may be added in a later change.
 
@@ -28,6 +28,7 @@ None.
 - `game-backend`: Minion lane path definition changes from three lanes with diagonals to two right-angled ring lanes.
 - `game-frontend`: Rendered streets follow the two right-angled lanes.
 - `tilemap-rendering`: Arena size changes to 2400×1200 and the tile grid shrinks accordingly. Lane geometry is defined for two lanes around a vertical center instead of three lanes around a middle lane.
+- `computer-controlled-players`: Bots commit to a tactically chosen lane per life instead of following the nearest lane.
 
 ## Impact
 

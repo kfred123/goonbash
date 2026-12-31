@@ -32,6 +32,12 @@
   - two straight lanes form a ring through both bases, with grass in the middle and no minions there
   - 16 towers stand on grass beside the roads
   - minions of both teams use both lanes
-  - bots leave the base onto both lanes
   - the minimap shows a 2:1 arena
-  - the camera cannot scroll beyond 1200 height, including in Android landscape (`frontend/tests/android.html`)
+  - the camera cannot scroll beyond 1200 height
+- [ ] 4.2 Open `frontend/tests/android.html` and verify that the Android landscape layout fits the 2400×1200 arena.
+
+## 5. Tactical bot lanes
+
+- [x] 5.1 Add a pure `chooseBotLane` in `backend/src/rooms/botLanes.ts` that scores lanes by allied tanks, own living towers, and seen enemy ruins and picks by `exp(score)` with an injected random source. Unit-test that equal lanes split according to the random value, that an occupied lane is chosen less often, and that towers and ruins shift the choice. Run with `npm test --workspace=backend`.
+- [x] 5.2 In `GameRoom`, commit each living bot to a lane, clear the commitment on death, remember team-seen enemy ruins, and pass the lane to `decideBot`, which follows only that lane. Test that bots of one team spread over both lanes, that a concealed ruin is not counted until seen, and that a committed bot keeps its lane near the other lane. Verify the full backend suite passes.
+- [x] 5.3 Play a local bot match with at least three bots per team and verify that both lanes receive bots.

@@ -120,3 +120,11 @@ test("a distant preferred objective does not mask a reachable enemy", () => {
   bot.enemies.push(entity("tower", "tower", 1400, 900), entity("enemy", "tank", 690, 900));
   assert.deepEqual(decideBot(bot, 0).command, { targetId: "enemy" });
 });
+
+test("a committed bot keeps its lane even when standing on the other lane", () => {
+  const bot = observation("blue", 1200, ARENA_LANES[1][1].y);
+  assert.deepEqual(decideBot(bot, 0).command, ARENA_LANES[1][2]);
+  const command = decideBot(bot, 0, 0).command;
+  assert.ok(!("targetId" in command));
+  assert.ok(command.y < bot.self.y - 100);
+});

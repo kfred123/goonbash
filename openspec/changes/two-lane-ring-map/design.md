@@ -66,6 +66,26 @@ A tie-break by fewer allied tanks on the lane is optional and can be done in the
 
 - Alternative: always route bots to the far endpoint of lane 0. Rejected because it would overload one lane.
 
+### 4b. Committed tactical lane choice
+
+The nearest-lane rule sends all bots that leave the base together onto the same lane. The room therefore assigns each living bot a lane (`botLanes`, cleared on death) and passes it to `decideBot`, which then only projects onto that lane.
+
+A pure `chooseBotLane` scores each lane:
+- `−1.0` per allied tank already on it. Bots count by assignment, humans by the nearer lane row once they have left the base.
+- `+0.25` per own living tower on it.
+- `+0.5` per enemy tower ruin the team has seen on it.
+
+It then picks a lane with probability proportional to `exp(score)`. Randomness comes from an injected `random` function so tests are deterministic.
+
+Seen ruins are remembered per team (`knownEnemyRuins`). On each bot decision tick, a destroyed enemy tower is added only if the team's `TeamVision` currently sees it. This keeps the choice within the team-visible-information rule. Tower lane indices come from the tower ID (`<team>-tower-lane-<i>-…`).
+
+- Alternative: count all destroyed enemy towers from canonical state. Rejected because it would leak concealed information.
+- Alternative: re-evaluate lanes continuously. Rejected because bots would oscillate between lanes.
+
+A bot that has no commitment but is already more than 200 units from its base (for example, added mid-match) commits to the nearer lane row. Otherwise it would walk back across the base.
+
+Bots that respawn behind the base often need the opposite corner. When the base blocks the straight route, `orbitBase` steers along a circle around the base, at most 45° per step, toward the angle of the lane corner. This replaces the previous fallback to the nearest path point.
+
 ### 5. Tilemap and tests
 
 - Trim `arena.json` to 38×19 tiles (2432×1216). It is grass-only, so this only removes rows.
