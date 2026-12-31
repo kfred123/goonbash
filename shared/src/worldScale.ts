@@ -7,8 +7,7 @@ export const WORLD_SCALE = Object.freeze({
 
 export const WORLD_BASELINE = Object.freeze({
   width: 2400,
-  height: 1800,
-  middleLaneY: 900,
+  height: 1200,
   laneSpacing: 750,
   roadWidth: 112,
   borderWidth: 124,
@@ -34,14 +33,11 @@ export function deriveWorldDimensions(factors: WorldScaleFactors) {
   const laneSpacing = grassGap + borderWidth;
   const playerSize = WORLD_BASELINE.playerSize * factors.entity;
   const minionSize = WORLD_BASELINE.minionSize * factors.entity;
-  const laneRows: readonly [number, number, number] = [
-    WORLD_BASELINE.middleLaneY - laneSpacing,
-    WORLD_BASELINE.middleLaneY,
-    WORLD_BASELINE.middleLaneY + laneSpacing
-  ];
+  const centerY = WORLD_BASELINE.height / 2;
+  const laneRows: readonly [number, number] = [centerY - laneSpacing / 2, centerY + laneSpacing / 2];
   if (![roadWidth, borderWidth, grassGap, laneSpacing, playerSize, minionSize].every(Number.isFinite)
     || laneRows[0] - borderWidth / 2 < 0
-    || laneRows[2] + borderWidth / 2 > WORLD_BASELINE.height
+    || laneRows[1] + borderWidth / 2 > WORLD_BASELINE.height
     || borderWidth / 2 > 240) {
     throw new Error("Invalid world scale: derived dimensions exceed arena bounds or numeric limits");
   }

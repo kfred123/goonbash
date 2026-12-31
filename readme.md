@@ -68,13 +68,17 @@ The goal is simple: **Destroy the Enemy Command Center**.
 - Bases are protected by automated defensive turrets.
 - Players must coordinate their pushes with the spawn waves of minions.
 
-Each of the three lanes has two defensive checkpoints per team, at 20% and 40%
-of the lane's length from that team's base. Each checkpoint has two same-team
-towers opposite each other on the grass verges: four towers per team per lane,
-24 total. The entire tower footprint stays clear of the road and its border,
-including on diagonal approaches. Towers have independent health, targeting,
-cooldowns, and ruins. Individual tower stats and minion routes are unchanged;
-the existing grass vision penalty applies at their new positions.
+The arena (2400×1200) has two mirrored lanes. Each lane leaves its base vertically,
+runs straight along the upper or lower edge, and enters the enemy base vertically,
+so the two roads form one ring through both bases. Minions only travel on these
+roads; the grass between the lanes is free for players at the usual grass speed.
+
+Each lane has two defensive checkpoints per team, at 20% and 40% of the lane's
+length from that team's base. Each checkpoint has two same-team towers opposite
+each other on the grass verges: four towers per team per lane, 16 total. The
+entire tower footprint stays clear of the road and its border. Towers have
+independent health, targeting, cooldowns, and ruins, and the existing grass
+vision penalty applies at their positions.
 
 ### 4. Progression
 - Gain experience and scrap metal (currency) by destroying enemy minions and tanks.
@@ -326,9 +330,10 @@ Originalmasse in `WORLD_BASELINE`, nicht auf das Ergebnis der letzten Anpassung.
 
 Der Rasenabstand wird zwischen den aeusseren Strassenraendern gemessen, nicht
 zwischen den Mittellinien. Die neue Mittelliniendistanz ist Rasenabstand plus
-Gesamtstrassenbreite, standardmaessig 734.52. Die Lane-Zeilen liegen damit bei
-y = 165.48 / 900 / 1634.52; Weltgrenzen (2400 x 1800), Basen und x-Knickpunkte
-bleiben gleich. An den diagonalen Zulaeufen laufen die Lanes weiterhin zusammen.
+Gesamtstrassenbreite, standardmaessig 734.52. Die zwei Lane-Zeilen liegen damit
+symmetrisch um die Kartenmitte bei y = 232.74 / 967.26; Weltgrenzen (2400 x 1200)
+und Basen (y = 600) bleiben gleich. Die Lanes verlaufen rechtwinklig: senkrecht
+aus der Basis, waagerecht entlang ihrer Zeile und senkrecht in die Gegnerbasis.
 Strassen, Mob-Pfade, Turmpositionen, Minimap und terrainabhaengige Sicht verwenden
 dieselbe Geometrie. Wird nur die Strassenbreite geaendert, bleibt der konfigurierte
 freie Rasenabstand durch Neuberechnung der Lane-Zeilen erhalten.

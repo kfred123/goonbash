@@ -382,10 +382,10 @@
         this.scale.resize(2000, 1500);
         await nextFrame();
         check(Math.abs(world.zoom - 2000 / 2400) < 1e-10 &&
-          world.width / world.zoom <= 2400 && world.height / world.zoom <= 1800,
+          world.width / world.zoom <= 2400 && world.height / world.zoom <= 1200,
           'Resizing clamps zoom so the viewport fits inside the arena');
         check(world.worldView.x >= 0 && world.worldView.y >= 0 &&
-          world.worldView.right <= 2400 && world.worldView.bottom <= 1800,
+          world.worldView.right <= 2400 && world.worldView.bottom <= 1200,
           'The enlarged viewport stays within the world bounds');
         check(ui.width === 2000 && ui.height === 1500, 'HUD camera follows viewport resize');
         this.scale.resize(800, 600);

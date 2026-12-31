@@ -61,7 +61,7 @@ for (const team of ["blue", "red"] as const) {
       const preview = { x: tank.x, y: tank.y };
       const distance = Math.hypot(tank.x - base.x, tank.y - base.y);
       assert.ok(distance >= 80 && distance <= 140);
-      assert.ok(tank.x >= 60 && tank.x <= 2340 && tank.y >= 60 && tank.y <= 1740);
+      assert.ok(tank.x >= 60 && tank.x <= 2340 && tank.y >= 60 && tank.y <= 1140);
       const deadline = now + (5000 + Math.max(0, level - 1) * 2000);
       assert.equal(tank.respawnAt, deadline);
 

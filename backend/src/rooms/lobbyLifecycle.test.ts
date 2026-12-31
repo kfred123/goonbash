@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test, type TestContext } from "node:test";
 import type { Client } from "colyseus";
-import { LOBBY_ACTION_ERROR, resolveRoleStats, type MatchPhase } from "shared";
+import { LANE_EDGE_Y, LOBBY_ACTION_ERROR, resolveRoleStats, type MatchPhase } from "shared";
 import { lobbyRegistry } from "../lobbies/LobbyRegistry.js";
 import { GameRoom } from "./GameRoom.js";
 
@@ -209,8 +209,8 @@ test("bot movement and attacks use the normal simulation and fire cooldown", t =
   const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
   const enemy = room.state.tanks.get(clients[0].id)!;
   room.state.phase = "started";
-  bot.x = 1000; bot.y = 900;
-  enemy.team = "red"; enemy.x = 2000; enemy.y = 900;
+  bot.x = 1000; bot.y = LANE_EDGE_Y[1];
+  enemy.team = "red"; enemy.x = 2000; enemy.y = LANE_EDGE_Y[1];
   room.update(100);
   assert.ok(bot.x > 1000);
   assert.equal(bot.lockedTargetId, "");
@@ -228,17 +228,17 @@ test("a bot behind its allied base takes a visible detour and rejoins the neares
   const { room, clients, send } = setup(t, 1);
   send(0, "add_bot", { team: "blue", role: "tank", difficulty: "easy" });
   const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
-  Object.assign(bot, { x: 120, y: 900 });
-  Object.assign(room.state.tanks.get(clients[0].id)!, { x: 2000, y: 1600 });
+  Object.assign(bot, { x: 160, y: 600 });
+  Object.assign(room.state.tanks.get(clients[0].id)!, { x: 2000, y: 1000 });
   room.state.phase = "started";
   room["updateBots"](Date.now());
-  assert.notEqual(bot.moveTargetY, 900);
+  assert.notDeepEqual({ x: bot.moveTargetX, y: bot.moveTargetY }, { x: 240, y: LANE_EDGE_Y[0] });
   room["updateTankMovement"](1);
-  assert.notEqual(bot.y, 900);
+  assert.notEqual(bot.x, 160);
 
   for (let i = 0; i < 80; i++) room.update(100);
 
-  assert.ok(bot.y < 700, `expected bot to rejoin its lane, got x=${bot.x}, y=${bot.y}, target=${bot.moveTargetX},${bot.moveTargetY}, has=${bot.hasMoveTarget}, lock=${bot.lockedTargetId}`);
+  assert.ok(bot.y < 450, `expected bot to rejoin its lane, got x=${bot.x}, y=${bot.y}, target=${bot.moveTargetX},${bot.moveTargetY}, has=${bot.hasMoveTarget}, lock=${bot.lockedTargetId}`);
 });
 
 test("a bot rejoins its lane after passing an allied blocker", t => {
@@ -462,7 +462,7 @@ test("countdown lasts 5000ms, rejects all changes, and initializes gameplay once
   advance(1);
   assert.equal(room.state.phase, "started");
   assert.equal(room.state.countdownSeconds, 0);
-  assert.equal(room.state.towers.size, 24);
+  assert.equal(room.state.towers.size, 16);
   const towers = [...room.state.towers.values()];
   send(0, "start_game");
   advance(5000);

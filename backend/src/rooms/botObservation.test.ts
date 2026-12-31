@@ -70,14 +70,15 @@ test("healer ignores damaged structures when deciding whether Heal Aura can help
 test("a bot rejoins the nearest lane after routing around the visible allied base", () => {
   const state = new GameState();
   const bot = Object.assign(new Tank(), {
-    id: "bot", team: "blue", x: 120, y: 900, controllerType: "bot", botDifficulty: "easy"
+    id: "bot", team: "blue", x: 160, y: 600, controllerType: "bot", botDifficulty: "easy"
   });
-  const base = Object.assign(new Base(), { id: "blue-base", team: "blue", x: 240, y: 900 });
+  const base = Object.assign(new Base(), { id: "blue-base", team: "blue", x: 240, y: 600 });
   state.tanks.set(bot.id, bot);
   state.bases.set(base.id, base);
 
   const first = decideBot(observeBot(state, bot), 0).command;
-  assert.ok("x" in first && first.x === bot.x && first.y !== bot.y);
+  assert.ok("x" in first && first.x < bot.x);
+  assert.notDeepEqual(first, ARENA_LANES[0][1]);
   Object.assign(bot, first);
   assert.deepEqual(decideBot(observeBot(state, bot), 0).command, ARENA_LANES[0][1]);
 });

@@ -19,7 +19,7 @@ function entity(id: string, kind: BotEntity["kind"], x: number, y: number): BotE
 
 test("bots follow the nearest lane in both directions and advance at turns", () => {
   for (const team of ["blue", "red"] as const) {
-    for (const lane of [ARENA_LANES[0], ARENA_LANES[2]]) {
+    for (const lane of ARENA_LANES) {
       const path = team === "blue" ? lane : [...lane].reverse();
       const bot = observation(team, (path[0].x + path[1].x) / 2, (path[0].y + path[1].y) / 2);
       assert.deepEqual(decideBot(bot, 0).command, path[1]);
@@ -28,9 +28,6 @@ test("bots follow the nearest lane in both directions and advance at turns", () 
       Object.assign(bot.self, path[2]);
       assert.deepEqual(decideBot(bot, 0).command, path[3]);
     }
-    const middle = team === "blue" ? ARENA_LANES[1] : [...ARENA_LANES[1]].reverse();
-    const bot = observation(team, 1200, 900);
-    assert.deepEqual(decideBot(bot, 0).command, middle[1]);
   }
 });
 
@@ -45,24 +42,27 @@ test("bots rejoin a lane and do not cut across it for distant visible objectives
   assert.deepEqual(decideBot(bot, 0).command, { targetId: "nearby" });
 });
 
-test("bots stay on outer lanes near their base when the base does not block the route", () => {
+test("bots stay on their lane near their base when the base does not block the route", () => {
   const lane = ARENA_LANES[0];
-  const bot = observation("blue", 300, 800);
-  bot.allies.push(entity("base", "base", 240, 900));
+  const bot = observation("blue", 270, 450);
+  bot.allies.push(entity("base", "base", 240, 600));
   assert.deepEqual(decideBot(bot, 0).command, lane[1]);
 });
 
-test("bots leave an outer lane to escape when their base blocks the route", () => {
-  const bot = observation("blue", 160, 900);
-  bot.allies.push(entity("base", "base", 240, 900));
-  assert.notDeepEqual(decideBot(bot, 0).command, ARENA_LANES[0][1]);
+test("bots behind their base detour toward a lane corner instead of the enemy base", () => {
+  const bot = observation("blue", 160, 600);
+  bot.allies.push(entity("base", "base", 240, 600));
+  const command = decideBot(bot, 0).command;
+  assert.ok(!("targetId" in command));
+  assert.notDeepEqual(command, ARENA_LANES[0][1]);
+  assert.ok(command.x < 600);
 });
 
-test("bots pass allied tanks occupying an outer-lane turn", () => {
+test("bots pass allied tanks occupying a lane turn", () => {
   const lane = ARENA_LANES[0];
-  const bot = observation("blue", lane[1].x - 50, lane[1].y);
-  bot.allies.push(entity("blocker", "tank", lane[1].x, lane[1].y));
-  assert.notDeepEqual(decideBot(bot, 0).command, lane[1]);
+  const bot = observation("blue", lane[2].x - 50, lane[2].y);
+  bot.allies.push(entity("blocker", "tank", lane[2].x, lane[2].y));
+  assert.notDeepEqual(decideBot(bot, 0).command, lane[2]);
   assert.notDeepEqual(decideBot(bot, 0).command, { targetId: "blocker" });
 });
 
@@ -101,10 +101,10 @@ test("healthy non-tanks position cover relative to a selected structure threat",
 test("concealed enemies near a structure do not affect defense decisions", () => {
   const state = new GameState();
   const bot = Object.assign(new Tank(), {
-    id: "bot", team: "blue", x: 1200, y: 900, controllerType: "bot", botDifficulty: "easy"
+    id: "bot", team: "blue", x: 1200, y: 600, controllerType: "bot", botDifficulty: "easy"
   });
-  const base = Object.assign(new Base(), { id: "base", team: "blue", x: 240, y: 900, sightRange: 0 });
-  const enemy = Object.assign(new Tank(), { id: "enemy", team: "red", x: 300, y: 900 });
+  const base = Object.assign(new Base(), { id: "base", team: "blue", x: 240, y: 600, sightRange: 0 });
+  const enemy = Object.assign(new Tank(), { id: "enemy", team: "red", x: 300, y: 600 });
   state.tanks.set(bot.id, bot);
   state.bases.set(base.id, base);
   const before = decideBot(observeBot(state, bot), 0);

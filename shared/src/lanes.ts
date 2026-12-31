@@ -6,7 +6,6 @@ export interface LanePoint {
 }
 
 export const LANE_EDGE_Y = WORLD_DIMENSIONS.laneRows;
-export const LANE_TURN_X = [750, 1650] as const;
 export const LANE_ROAD_WIDTH = WORLD_DIMENSIONS.roadWidth;
 
 /** Returns whether a point falls within the rendered stone width of any lane path. */
@@ -53,20 +52,14 @@ export function nearestLaneTangent(point: LanePoint, lanes: LanePoint[][]): Lane
 }
 
 /**
- * Builds the original lane waypoints from one base to its opponent.
+ * Builds right-angled lane waypoints from one base to its opponent: out to the lane row,
+ * along the row, then into the opposing base.
  * The source base is intentionally omitted because moving units start there.
  */
 export function buildLanePath(fromBase: LanePoint, toBase: LanePoint, laneEdgeY: number): LanePoint[] {
-  if (laneEdgeY === fromBase.y) {
-    return [{ x: toBase.x, y: toBase.y }];
-  }
-  const movingRight = fromBase.x < toBase.x;
-  const [nearTurnX, farTurnX] = movingRight
-    ? LANE_TURN_X
-    : [...LANE_TURN_X].reverse();
   return [
-    { x: nearTurnX, y: laneEdgeY },
-    { x: farTurnX, y: laneEdgeY },
+    { x: fromBase.x, y: laneEdgeY },
+    { x: toBase.x, y: laneEdgeY },
     { x: toBase.x, y: toBase.y }
   ];
 }

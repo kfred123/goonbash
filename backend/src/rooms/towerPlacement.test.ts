@@ -10,11 +10,11 @@ const blueBase = BLUE_BASE_POSITION;
 const redBase = RED_BASE_POSITION;
 const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} != ${expected}`);
 
-test("places 24 deterministic towers in same-team opposing grass pairs at existing checkpoints", () => {
+test("places 16 deterministic towers in same-team opposing grass pairs at existing checkpoints", () => {
   const placements = getLaneTowerPlacements(blueBase, redBase);
-  assert.equal(placements.length, 24);
+  assert.equal(placements.length, 16);
   assert.deepEqual(placements, getLaneTowerPlacements(blueBase, redBase));
-  assert.equal(new Set(placements.map(({ x, y }) => `${x},${y}`)).size, 24);
+  assert.equal(new Set(placements.map(({ x, y }) => `${x},${y}`)).size, 16);
   const lanes = getLaneWaypoints(blueBase, redBase);
   assert.deepEqual(lanes, ARENA_LANES);
   for (let laneIndex = 0; laneIndex < lanes.length; laneIndex++) {
@@ -62,6 +62,6 @@ test("footprint encloses stroked foundation, rotating cannon, ruin and server ra
 });
 
 test("invalid placement fails explicitly instead of clamping towers onto a road or outside the map", () => {
-  assert.throws(() => getLaneTowerPlacements({ x: 240, y: 0 }, { x: 2160, y: 0 }), /not on in-bounds grass/);
-  assert.throws(() => getLaneTowerPlacements({ x: NaN, y: 900 }, redBase), /non-finite/);
+  assert.throws(() => getLaneTowerPlacements({ x: -500, y: 600 }, redBase), /not on in-bounds grass/);
+  assert.throws(() => getLaneTowerPlacements({ x: NaN, y: 600 }, redBase), /non-finite/);
 });

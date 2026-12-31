@@ -81,7 +81,8 @@ function laneObjective(self: BotObservation["self"], allies: BotEntity[]): Point
   const base = allies.find(ally => ally.kind === "base");
   let nearestDistance = Infinity;
   let goal: Point = self;
-  for (const lane of [ARENA_LANES[1], ARENA_LANES[0], ARENA_LANES[2]]) {
+  let nearestPath: Point[] | undefined;
+  for (const lane of ARENA_LANES) {
     const path = self.team === "blue" ? lane : [...lane].reverse();
     for (let index = 1; index < path.length; index += 1) {
       const from = path[index - 1], to = path[index];
@@ -93,6 +94,7 @@ function laneObjective(self: BotObservation["self"], allies: BotEntity[]): Point
       const separation = distance(self, projection);
       if (separation >= nearestDistance) continue;
       nearestDistance = separation;
+      nearestPath = path;
       const waypointOccupied = allies.some(ally => ally.id !== self.id && distance(ally, to)
         < self.radius + botObstacleRadius(ally) + PATH_CLEARANCE);
       goal = separation > LANE_REJOIN_DISTANCE && !(index === 1 && t === 0)
@@ -101,9 +103,8 @@ function laneObjective(self: BotObservation["self"], allies: BotEntity[]): Point
           : waypointOccupied && index + 1 < path.length ? path[index + 1] : to;
     }
   }
-  if (base && !segmentClearsAllies(self, goal, self, [base])) {
-    const middle = ARENA_LANES[1];
-    return self.team === "blue" ? middle[middle.length - 1] : middle[0];
+  if (base && nearestPath && !segmentClearsAllies(self, goal, self, [base])) {
+    return nearestPath[1];
   }
   return goal;
 }
