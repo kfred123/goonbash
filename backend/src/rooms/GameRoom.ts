@@ -436,7 +436,7 @@ export class GameRoom extends Room<GameState> {
     for (const tank of this.state.tanks.values()) {
       if (tank.controllerType !== "bot" || !tank.botDifficulty) continue;
       if (tank.state === "dead") this.botLanes.delete(tank.id);
-      else botTeams.add(tank.team);
+      botTeams.add(tank.team);
     }
     for (const team of botTeams) this.rememberVisibleEnemyRuins(team);
     for (const tank of this.state.tanks.values()) {

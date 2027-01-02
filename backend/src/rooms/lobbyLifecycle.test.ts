@@ -565,3 +565,18 @@ test("bots only count enemy tower ruins their team has seen", t => {
   room["updateBots"](Date.now());
   assert.equal(room["knownEnemyRuins"].get("blue")?.has(ruin.id), true);
 });
+
+test("ruins revealed by allies are remembered while all of a team's bots are dead", t => {
+  const { room, clients, send } = setup(t, 1);
+  send(0, "add_bot", { team: "blue", role: "tank", difficulty: "easy" });
+  const human = room.state.tanks.get(clients[0].id)!;
+  Object.assign(human, { team: "blue", x: 1750, y: 1000 });
+  const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
+  Object.assign(bot, { team: "blue", x: 300, y: 600, state: "dead" });
+  room.state.phase = "started";
+  const ruin = Object.assign(new Tower(), { id: "red-tower-lane-1-0-left", team: "red", x: 1800, y: 1050, hp: 0 });
+  room.state.towers.set(ruin.id, ruin);
+  room["updateBots"](Date.now());
+  assert.equal(room["knownEnemyRuins"].get("blue")?.has(ruin.id), true);
+  assert.equal(room["botLanes"].has(bot.id), false);
+});
