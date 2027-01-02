@@ -19,6 +19,8 @@ import { byId, COLLISION_TOLERANCE, findClearNearBase, findLaneSpawn, movementBl
 import { moveMinion, type MinionDetour } from "./minionMovement.js";
 import { observeBot } from "./botObservation.js";
 import { decideBot } from "./botPolicy.js";
+import { chooseBotLane, towerLaneIndex, type LaneSituation } from "./botLanes.js";
+import { ARENA_LANES, LANE_EDGE_Y } from "shared";
 
 type AbilityPayload = { abilityId?: unknown; targetId?: unknown; targetX?: unknown; targetY?: unknown };
 
@@ -67,6 +69,11 @@ export class GameRoom extends Room<GameState> {
   private pendingMinions = new Map<string, PendingMinion>();
   /** Server-only team-lane key ("<team>:<laneIndex>") of every active or pending minion. */
   private minionLanes = new Map<string, string>();
+  /** Lane index each living bot committed to; cleared when the bot dies. */
+  private botLanes = new Map<string, number>();
+  /** Per team: IDs of enemy tower ruins that team has seen. */
+  private knownEnemyRuins = new Map<string, Set<string>>();
+  private botLaneRandom: () => number = Math.random;
   /** Waves each team lane has sat out since it last spawned. */
   private laneWavesSinceSpawn = new Map<string, number>();
   private deferredTanks = new Set<string>();
@@ -425,14 +432,64 @@ export class GameRoom extends Room<GameState> {
   }
 
   private updateBots(now: number) {
+    const botTeams = new Set<string>();
+    for (const tank of this.state.tanks.values()) {
+      if (tank.controllerType !== "bot" || !tank.botDifficulty) continue;
+      if (tank.state === "dead") this.botLanes.delete(tank.id);
+      botTeams.add(tank.team);
+    }
+    for (const team of botTeams) this.rememberVisibleEnemyRuins(team);
     for (const tank of this.state.tanks.values()) {
       if (tank.controllerType !== "bot" || !tank.botDifficulty || tank.state === "dead") continue;
-      const decision = decideBot(observeBot(this.state, tank), now);
+      const laneIndex = this.botLanes.get(tank.id) ?? this.assignBotLane(tank);
+      const decision = decideBot(observeBot(this.state, tank), now, laneIndex);
       if (decision.upgrade) purchaseAbilityUpgrade(tank, decision.upgrade);
       if (decision.ability) this.useTankAbility(tank, decision.ability,
         ({ action, reason }) => console.warn(`[Bot] Rejected ${action} for ${tank.id}: ${reason}`));
       this.issueTankCommand(tank, decision.command, () => console.warn(`[Bot] Rejected attack for ${tank.id}`));
     }
+  }
+
+  /** Records enemy tower ruins currently visible to a team, so lane choices never use concealed state. */
+  private rememberVisibleEnemyRuins(team: string) {
+    const vision = new TeamVision(team, getVisionEntities(this.state));
+    let known = this.knownEnemyRuins.get(team);
+    this.state.towers.forEach((tower) => {
+      if (tower.team === team || !hasDied(tower.hp) || !vision.canSee(tower)) return;
+      if (!known) this.knownEnemyRuins.set(team, known = new Set());
+      known.add(tower.id);
+    });
+  }
+
+  /** Lane a tank is already fighting on, or undefined while it is still at its base. */
+  private occupiedLane(tank: Tank, base: Base | undefined): number | undefined {
+    if (base && Math.hypot(tank.x - base.x, tank.y - base.y) <= 200) return undefined;
+    return LANE_EDGE_Y.reduce((nearest, row, index) =>
+      Math.abs(tank.y - row) < Math.abs(tank.y - LANE_EDGE_Y[nearest]) ? index : nearest, 0);
+  }
+
+  private assignBotLane(bot: Tank): number {
+    const base = [...this.state.bases.values()].find(candidate => candidate.team === bot.team);
+    const current = this.occupiedLane(bot, base);
+    if (current !== undefined) {
+      this.botLanes.set(bot.id, current);
+      return current;
+    }
+    const lanes: LaneSituation[] = ARENA_LANES.map(() => ({ alliedTanks: 0, ownTowersAlive: 0, knownEnemyRuins: 0 }));
+    this.state.tanks.forEach((ally) => {
+      if (ally.id === bot.id || ally.team !== bot.team || ally.state === "dead") return;
+      const laneIndex = ally.controllerType === "bot" ? this.botLanes.get(ally.id) : this.occupiedLane(ally, base);
+      if (laneIndex !== undefined && lanes[laneIndex]) lanes[laneIndex].alliedTanks += 1;
+    });
+    this.state.towers.forEach((tower) => {
+      const laneIndex = towerLaneIndex(tower.id);
+      if (laneIndex === undefined || !lanes[laneIndex]) return;
+      if (tower.team === bot.team && !hasDied(tower.hp)) lanes[laneIndex].ownTowersAlive += 1;
+      if (tower.team !== bot.team && this.knownEnemyRuins.get(bot.team)?.has(tower.id)) lanes[laneIndex].knownEnemyRuins += 1;
+    });
+    const laneIndex = chooseBotLane(lanes, this.botLaneRandom);
+    this.botLanes.set(bot.id, laneIndex);
+    return laneIndex;
   }
 
   private expireProtectionDomes(now: number) {
@@ -1160,6 +1217,8 @@ export class GameRoom extends Room<GameState> {
     this.deferredTanks.clear();
     this.minionDetours.clear();
     this.minionPaths.clear();
+    this.botLanes.clear();
+    this.knownEnemyRuins.clear();
   }
 
   onJoin (client: Client, options: any) {

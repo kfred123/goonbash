@@ -181,7 +181,7 @@ test("live named lobbies synchronize readiness, full countdown, rejected joins a
     assert.ok(Date.now() - startedAt >= 5000);
     assert.deepEqual([...seen[0]], [5, 4, 3, 2, 1]);
     assert.deepEqual([...seen[1]], [5, 4, 3, 2, 1]);
-    assert.equal(canonical.state.towers.size, 24);
+    assert.equal(canonical.state.towers.size, 16);
     assert.equal(host.state.lobbyName, "Live ready match");
     await leave(peer);
     await leave(host);

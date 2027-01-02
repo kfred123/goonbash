@@ -8,13 +8,13 @@ test("defaults enlarge linear dimensions while reducing the clear border-to-bord
     [WORLD_DIMENSIONS.roadWidth, 154.56], [WORLD_DIMENSIONS.borderWidth, 171.12],
     [WORLD_DIMENSIONS.playerSize, 48], [WORLD_DIMENSIONS.minionSize, 21.6],
     [WORLD_DIMENSIONS.grassGap, 563.4],
-    ...WORLD_DIMENSIONS.laneRows.map((y, index) => [y, [165.48, 900, 1634.52][index]])
+    ...WORLD_DIMENSIONS.laneRows.map((y, index) => [y, [232.74, 967.26][index]])
   ]) assert.ok(Math.abs(actual - expected) < 1e-9);
 });
 
 test("all baseline dimensions can be restored without cumulative scaling", () => {
   assert.deepEqual(deriveWorldDimensions({ entity: 1, roadWidth: 1, grassGap: 1 }), {
-    roadWidth: 112, borderWidth: 124, grassGap: 626, laneRows: [150, 900, 1650],
+    roadWidth: 112, borderWidth: 124, grassGap: 626, laneRows: [225, 975],
     playerSize: 40, minionSize: 18
   });
   assert.deepEqual(deriveWorldDimensions(WORLD_SCALE), WORLD_DIMENSIONS);
@@ -29,9 +29,8 @@ test("entity, road and grass factors can be adjusted independently", () => {
   const road = deriveWorldDimensions({ ...WORLD_SCALE, roadWidth: 1.48 });
   assert.equal(road.playerSize, 48);
   assert.equal(road.grassGap, WORLD_DIMENSIONS.grassGap);
-  for (let index = 1; index < 3; index += 1) {
-    assert.ok(Math.abs(road.laneRows[index] - road.laneRows[index - 1] - road.borderWidth - 563.4) < 1e-9);
-  }
+  assert.ok(Math.abs(road.laneRows[1] - road.laneRows[0] - road.borderWidth - 563.4) < 1e-9);
+  assert.ok(Math.abs(road.laneRows[0] + road.laneRows[1] - 1200) < 1e-9);
   const grass = deriveWorldDimensions({ ...WORLD_SCALE, grassGap: 0.8 });
   assert.equal(grass.roadWidth, WORLD_DIMENSIONS.roadWidth);
   assert.equal(grass.playerSize, 48);

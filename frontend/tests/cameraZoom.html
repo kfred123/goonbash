@@ -179,6 +179,7 @@
             `Touch commands resolve through the world camera at ${zoom}x`);
         }
         world.setZoom(1);
+        world.centerOn(local.x, local.y);
         await nextFrame();
         const beforeCancelledTouch = commands.length;
         touch(this.game.canvas, 'touchstart', 4, 250, 300);
@@ -274,6 +275,7 @@
 
         for (const zoom of [0.5, 1, 2]) {
           world.setZoom(zoom);
+          world.centerOn(local.x, local.y);
           await nextFrame();
           const expected = world.getWorldPoint(200, 300);
           click(this.game.canvas, 200, 300);
@@ -381,11 +383,11 @@
         world.setZoom(0.5);
         this.scale.resize(2000, 1500);
         await nextFrame();
-        check(Math.abs(world.zoom - 2000 / 2400) < 1e-10 &&
-          world.width / world.zoom <= 2400 && world.height / world.zoom <= 1800,
+        check(Math.abs(world.zoom - Math.max(2000 / 2400, 1500 / 1200)) < 1e-10 &&
+          world.width / world.zoom <= 2400 && world.height / world.zoom <= 1200,
           'Resizing clamps zoom so the viewport fits inside the arena');
         check(world.worldView.x >= 0 && world.worldView.y >= 0 &&
-          world.worldView.right <= 2400 && world.worldView.bottom <= 1800,
+          world.worldView.right <= 2400 && world.worldView.bottom <= 1200,
           'The enlarged viewport stays within the world bounds');
         check(ui.width === 2000 && ui.height === 1500, 'HUD camera follows viewport resize');
         this.scale.resize(800, 600);

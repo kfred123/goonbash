@@ -40,11 +40,11 @@ function startMatch(t: TestContext) {
   return room;
 }
 
-test("starting a match creates 24 uniquely identified normal towers at their grass placements", (t) => {
+test("starting a match creates 16 uniquely identified normal towers at their grass placements", (t) => {
   const room = startMatch(t);
   const placements = getLaneTowerPlacements(BLUE_BASE_POSITION, RED_BASE_POSITION);
-  assert.equal(room.state.towers.size, 24);
-  assert.equal(new Set([...room.state.towers.values()].map(tower => tower.id)).size, 24);
+  assert.equal(room.state.towers.size, 16);
+  assert.equal(new Set([...room.state.towers.values()].map(tower => tower.id)).size, 16);
   const defaults = new Tower();
   for (const placement of placements) {
     const id = `${placement.team}-tower-lane-${placement.laneIndex}-${placement.towerIndex}-${placement.side}`;

@@ -34,7 +34,7 @@ test('projectile visuals hide enemy shots in fog without hiding allied shots', (
   assert.equal(isProjectilePresented({ ...ally, x: 800 }, vision), true);
 });
 
-test('minimap preserves world coordinates, camera independence and 4:3 aspect on resize', () => {
+test('minimap preserves world coordinates, camera independence and world aspect on resize', () => {
   for (const [width, height] of [[800, 600], [1920, 1080], [320, 240], [160, 160]]) {
     const bounds = getMinimapBounds(width, height);
     assert.ok(Math.abs(bounds.width / bounds.height - WORLD_WIDTH / WORLD_HEIGHT) < 1e-8);

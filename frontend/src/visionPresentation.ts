@@ -30,8 +30,9 @@ export function getMinimapBounds(viewportWidth: number, viewportHeight: number, 
   const scale = Math.min(1, viewportWidth / 800, viewportHeight / 600);
   const margin = 10 * scale;
   const y = Math.max(42, 52 * scale);
-  const width = Math.max(0, Math.min(200 * scale, viewportWidth - margin * 2, (viewportHeight - hudHeight - y - margin) * 4 / 3));
-  return { x: viewportWidth - width - margin, y, width, height: width * 3 / 4 };
+  const aspect = WORLD_WIDTH / WORLD_HEIGHT;
+  const width = Math.max(0, Math.min(200 * scale, viewportWidth - margin * 2, (viewportHeight - hudHeight - y - margin) * aspect));
+  return { x: viewportWidth - width - margin, y, width, height: width / aspect };
 }
 
 export function isInsideMinimap(point: LanePoint, bounds: MinimapBounds): boolean {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test, type TestContext } from "node:test";
 import type { Client } from "colyseus";
-import { LOBBY_ACTION_ERROR, resolveRoleStats, type MatchPhase } from "shared";
+import { ARENA_LANES, LANE_EDGE_Y, LOBBY_ACTION_ERROR, resolveRoleStats, Tower, type MatchPhase } from "shared";
 import { lobbyRegistry } from "../lobbies/LobbyRegistry.js";
 import { GameRoom } from "./GameRoom.js";
 
@@ -198,9 +198,10 @@ test("bots use validated commands and role abilities during the room simulation"
   let rejected = false;
   room["issueTankCommand"](bot, { targetId: enemy.id }, () => { rejected = true; });
   assert.equal(rejected, true);
+  const before = { x: bot.x, y: bot.y };
   room.update(500);
   assert.notEqual(bot.lockedTargetId, enemy.id);
-  assert.equal(bot.hasMoveTarget, true);
+  assert.ok(bot.hasMoveTarget || bot.x !== before.x || bot.y !== before.y, "bot resumes its lane");
 });
 
 test("bot movement and attacks use the normal simulation and fire cooldown", t => {
@@ -209,10 +210,11 @@ test("bot movement and attacks use the normal simulation and fire cooldown", t =
   const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
   const enemy = room.state.tanks.get(clients[0].id)!;
   room.state.phase = "started";
-  bot.x = 1000; bot.y = 900;
-  enemy.team = "red"; enemy.x = 2000; enemy.y = 900;
+  const start = ARENA_LANES[1].find(point => point.x >= 1000)!;
+  bot.x = start.x; bot.y = start.y;
+  enemy.team = "red"; enemy.x = 2000; enemy.y = start.y;
   room.update(100);
-  assert.ok(bot.x > 1000);
+  assert.ok(bot.x > start.x);
   assert.equal(bot.lockedTargetId, "");
   enemy.x = bot.x + 100;
   bot.fireCooldown = 0;
@@ -224,21 +226,23 @@ test("bot movement and attacks use the normal simulation and fire cooldown", t =
   assert.ok(bot.fireCooldown > 0 && bot.fireCooldown < afterShot);
 });
 
-test("a bot behind its allied base takes a visible detour and rejoins the nearest lane", t => {
+for (const [random, laneIndex] of [[0, 0], [0.99, 1]] as const) test(`a bot behind its allied base takes a visible detour to its committed lane ${laneIndex}`, t => {
   const { room, clients, send } = setup(t, 1);
+  room["botLaneRandom"] = () => random;
   send(0, "add_bot", { team: "blue", role: "tank", difficulty: "easy" });
   const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
-  Object.assign(bot, { x: 120, y: 900 });
-  Object.assign(room.state.tanks.get(clients[0].id)!, { x: 2000, y: 1600 });
+  Object.assign(bot, { x: 160, y: 600 });
+  Object.assign(room.state.tanks.get(clients[0].id)!, { x: 2000, y: 1000 });
   room.state.phase = "started";
   room["updateBots"](Date.now());
-  assert.notEqual(bot.moveTargetY, 900);
+  assert.equal(room["botLanes"].get(bot.id), laneIndex);
+  assert.notDeepEqual({ x: bot.moveTargetX, y: bot.moveTargetY }, { x: 240, y: LANE_EDGE_Y[laneIndex] });
   room["updateTankMovement"](1);
-  assert.notEqual(bot.y, 900);
+  assert.notEqual(bot.x, 160);
 
-  for (let i = 0; i < 80; i++) room.update(100);
+  for (let i = 0; i < 120; i++) room.update(100);
 
-  assert.ok(bot.y < 700, `expected bot to rejoin its lane, got x=${bot.x}, y=${bot.y}, target=${bot.moveTargetX},${bot.moveTargetY}, has=${bot.hasMoveTarget}, lock=${bot.lockedTargetId}`);
+  assert.ok(Math.abs(bot.y - LANE_EDGE_Y[laneIndex]) < 150, `expected bot to reach lane ${laneIndex}, got x=${bot.x}, y=${bot.y}, target=${bot.moveTargetX},${bot.moveTargetY}`);
 });
 
 test("a bot rejoins its lane after passing an allied blocker", t => {
@@ -261,7 +265,8 @@ test("a bot routes around its base to defend against an enemy behind it", t => {
   const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
   const enemy = room.state.tanks.get(clients[0].id)!;
   Object.assign(bot, { x: 500, y: 900 });
-  Object.assign(enemy, { team: "red", x: 120, y: 900 });
+  // Behind the base, within the base's own sight so the team can see the intruder.
+  Object.assign(enemy, { team: "red", x: 120, y: 760 });
   room.state.phase = "started";
   for (let i = 0; i < 80; i++) {
     room["updateBots"](Date.now());
@@ -462,7 +467,7 @@ test("countdown lasts 5000ms, rejects all changes, and initializes gameplay once
   advance(1);
   assert.equal(room.state.phase, "started");
   assert.equal(room.state.countdownSeconds, 0);
-  assert.equal(room.state.towers.size, 24);
+  assert.equal(room.state.towers.size, 16);
   const towers = [...room.state.towers.values()];
   send(0, "start_game");
   advance(5000);
@@ -513,4 +518,65 @@ test("disposing an occupied countdown never initializes gameplay afterwards", t 
   advance(5000);
   assert.equal(room.state.phase, "waiting");
   assert.equal(room.state.towers.size, 0);
+});
+
+test("bots of one team commit to both lanes and forget their lane on death", t => {
+  const { room, clients, send } = setup(t, 1);
+  for (let index = 0; index < 4; index++) send(0, "add_bot", { team: "blue", role: "tank", difficulty: "easy" });
+  Object.assign(room.state.tanks.get(clients[0].id)!, { team: "red", x: 2000, y: 600 });
+  const bots = [...room.state.tanks.values()].filter(tank => tank.controllerType === "bot");
+  bots.forEach((bot, index) => Object.assign(bot, { team: "blue", x: 300, y: 560 + index * 30 }));
+  room.state.phase = "started";
+  room["botLaneRandom"] = () => 0.5;
+  room["updateBots"](Date.now());
+  const lanes = bots.map(bot => room["botLanes"].get(bot.id));
+  assert.deepEqual([...lanes].sort(), [0, 0, 1, 1]);
+
+  bots[0].state = "dead";
+  room["updateBots"](Date.now());
+  assert.equal(room["botLanes"].has(bots[0].id), false);
+  assert.equal(room["botLanes"].get(bots[1].id), lanes[1]);
+});
+
+test("a bot that is already out on a lane keeps fighting there", t => {
+  const { room, clients, send } = setup(t, 1);
+  send(0, "add_bot", { team: "blue", role: "tank", difficulty: "easy" });
+  Object.assign(room.state.tanks.get(clients[0].id)!, { team: "red", x: 2000, y: 600 });
+  const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
+  Object.assign(bot, { team: "blue", x: 1000, y: LANE_EDGE_Y[1] });
+  room.state.phase = "started";
+  room["botLaneRandom"] = () => 0;
+  room["updateBots"](Date.now());
+  assert.equal(room["botLanes"].get(bot.id), 1);
+});
+
+test("bots only count enemy tower ruins their team has seen", t => {
+  const { room, clients, send } = setup(t, 1);
+  send(0, "add_bot", { team: "blue", role: "tank", difficulty: "easy" });
+  Object.assign(room.state.tanks.get(clients[0].id)!, { team: "red", x: 2000, y: 600 });
+  const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
+  Object.assign(bot, { team: "blue", x: 300, y: 600 });
+  room.state.phase = "started";
+  const ruin = Object.assign(new Tower(), { id: "red-tower-lane-1-0-left", team: "red", x: 1800, y: 1050, hp: 0 });
+  room.state.towers.set(ruin.id, ruin);
+  room["updateBots"](Date.now());
+  assert.equal(room["knownEnemyRuins"].get("blue")?.has(ruin.id) ?? false, false);
+  Object.assign(bot, { x: 1750, y: 1000 });
+  room["updateBots"](Date.now());
+  assert.equal(room["knownEnemyRuins"].get("blue")?.has(ruin.id), true);
+});
+
+test("ruins revealed by allies are remembered while all of a team's bots are dead", t => {
+  const { room, clients, send } = setup(t, 1);
+  send(0, "add_bot", { team: "blue", role: "tank", difficulty: "easy" });
+  const human = room.state.tanks.get(clients[0].id)!;
+  Object.assign(human, { team: "blue", x: 1750, y: 1000 });
+  const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
+  Object.assign(bot, { team: "blue", x: 300, y: 600, state: "dead" });
+  room.state.phase = "started";
+  const ruin = Object.assign(new Tower(), { id: "red-tower-lane-1-0-left", team: "red", x: 1800, y: 1050, hp: 0 });
+  room.state.towers.set(ruin.id, ruin);
+  room["updateBots"](Date.now());
+  assert.equal(room["knownEnemyRuins"].get("blue")?.has(ruin.id), true);
+  assert.equal(room["botLanes"].has(bot.id), false);
 });

@@ -132,7 +132,7 @@
         this.refreshFog();
         this.upsertTank(preview, preview.id);
         this.upsertBase(base, base.id);
-        this.cameras.main.setBounds(0, 0, 2400, 1800);
+        this.cameras.main.setBounds(0, 0, 2400, 1200);
         window.respawnCheckResult = { ok: true, checks };
         document.getElementById('result').textContent = `${checks.length} checks passed`;
       } catch (error) {

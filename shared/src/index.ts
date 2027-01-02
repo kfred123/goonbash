@@ -14,7 +14,7 @@ export { Tower } from "./state/Tower";
 export { GameState } from "./state/GameState";
 export { MatchPlayerStats } from "./state/MatchPlayerStats";
 export { AbilityState } from "./state/AbilityState";
-export { LANE_EDGE_Y, LANE_ROAD_WIDTH, LANE_TURN_X, buildLanePath, getLaneWaypoints, isPointOnLane, nearestLaneTangent, pointAlongPath, samplePathWithTangent } from "./lanes";
+export { LANE_EDGE_Y, LANE_PINCH_DEPTH, LANE_ROAD_WIDTH, LANE_SAMPLE_STEP, buildLanePath, getLaneWaypoints, isPointOnLane, laneEntryPoint, nearestLaneTangent, pointAlongPath, samplePathWithTangent } from "./lanes";
 export type { LanePoint } from "./lanes";
 export { WORLD_WIDTH, WORLD_HEIGHT, BLUE_BASE_POSITION, RED_BASE_POSITION, LANE_BORDER_WIDTH, ARENA_LANES } from "./arena";
 export {

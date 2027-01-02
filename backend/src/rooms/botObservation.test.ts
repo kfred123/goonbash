@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ARENA_LANES, Base, GameState, ROLE_ABILITY_IDS, Tank, Tower, type AbilityActivationRequest, type Role } from "shared";
+import { ARENA_LANES, Base, GameState, isPointOnLane, ROLE_ABILITY_IDS, Tank, Tower, type AbilityActivationRequest, type Role } from "shared";
 import { chooseBotAbility } from "./botAbilities.js";
 import { observeBot } from "./botObservation.js";
 import { decideBot } from "./botPolicy.js";
@@ -70,16 +70,21 @@ test("healer ignores damaged structures when deciding whether Heal Aura can help
 test("a bot rejoins the nearest lane after routing around the visible allied base", () => {
   const state = new GameState();
   const bot = Object.assign(new Tank(), {
-    id: "bot", team: "blue", x: 120, y: 900, controllerType: "bot", botDifficulty: "easy"
+    id: "bot", team: "blue", x: 160, y: 600, controllerType: "bot", botDifficulty: "easy"
   });
-  const base = Object.assign(new Base(), { id: "blue-base", team: "blue", x: 240, y: 900 });
+  const base = Object.assign(new Base(), { id: "blue-base", team: "blue", x: 240, y: 600 });
   state.tanks.set(bot.id, bot);
   state.bases.set(base.id, base);
 
-  const first = decideBot(observeBot(state, bot), 0).command;
-  assert.ok("x" in first && first.x === bot.x && first.y !== bot.y);
-  Object.assign(bot, first);
-  assert.deepEqual(decideBot(observeBot(state, bot), 0).command, ARENA_LANES[0][1]);
+  let reachedLane = false;
+  for (let step = 0; step < 8 && !reachedLane; step += 1) {
+    const command = decideBot(observeBot(state, bot), 0).command;
+    assert.ok("x" in command);
+    assert.ok(Math.hypot(command.x - base.x, command.y - base.y) > 48 + bot.radius, "each step stays clear of the base");
+    Object.assign(bot, command);
+    reachedLane = isPointOnLane(bot, ARENA_LANES) && Math.hypot(bot.x - base.x, bot.y - base.y) > 120;
+  }
+  assert.ok(reachedLane, `expected the bot to reach a lane, got ${bot.x},${bot.y}`);
 });
 
 test("difficulty changes target priorities without changing observation or stats", () => {
