@@ -68,9 +68,10 @@ The goal is simple: **Destroy the Enemy Command Center**.
 - Bases are protected by automated defensive turrets.
 - Players must coordinate their pushes with the spawn waves of minions.
 
-The arena (2400×1200) has two mirrored lanes. Each lane leaves its base vertically,
-runs straight along the upper or lower edge, and enters the enemy base vertically,
-so the two roads form one ring through both bases. Minions only travel on these
+The arena (2400×1200) has two mirrored lanes. Each road is a smooth curve: it leaves
+its base in a wide arc, follows the upper or lower edge, bends toward the map center
+around the middle (a pinch point where the lanes come closer), and arcs into the enemy
+base, so the two roads form one loop through both bases. Both lanes are equally long. Minions only travel on these
 roads; the grass between the lanes is free for players at the usual grass speed.
 
 Each lane has two defensive checkpoints per team, at 20% and 40% of the lane's
@@ -332,8 +333,10 @@ Der Rasenabstand wird zwischen den aeusseren Strassenraendern gemessen, nicht
 zwischen den Mittellinien. Die neue Mittelliniendistanz ist Rasenabstand plus
 Gesamtstrassenbreite, standardmaessig 734.52. Die zwei Lane-Zeilen liegen damit
 symmetrisch um die Kartenmitte bei y = 232.74 / 967.26; Weltgrenzen (2400 x 1200)
-und Basen (y = 600) bleiben gleich. Die Lanes verlaufen rechtwinklig: senkrecht
-aus der Basis, waagerecht entlang ihrer Zeile und senkrecht in die Gegnerbasis.
+und Basen (y = 600) bleiben gleich. Die Lane-Zeilen sind die aeussersten
+Mittellinien-Positionen: Die Lanes verlassen die Basis in weiten Boegen, folgen ihrer
+Zeile und knicken zur Kartenmitte hin um bis zu 110 Einheiten ein (mindestens 300
+Einheiten freier Rasen an der Engstelle), bevor sie gespiegelt in die Gegnerbasis fuehren.
 Strassen, Mob-Pfade, Turmpositionen, Minimap und terrainabhaengige Sicht verwenden
 dieselbe Geometrie. Wird nur die Strassenbreite geaendert, bleibt der konfigurierte
 freie Rasenabstand durch Neuberechnung der Lane-Zeilen erhalten.

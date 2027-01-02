@@ -1,4 +1,4 @@
-import { ARENA_LANES, PLAYER_COLLISION_RADIUS } from "shared";
+import { ARENA_LANES, laneEntryPoint, PLAYER_COLLISION_RADIUS } from "shared";
 import type { AbilityActivationRequest, AbilityId } from "shared";
 import { chooseBotAbility, chooseBotUpgrade } from "./botAbilities.js";
 import { isMobileUnit, type BotEntity, type BotObservation } from "./botObservation.js";
@@ -105,7 +105,7 @@ function laneObjective(self: BotObservation["self"], allies: BotEntity[], laneIn
     }
   }
   if (base && nearestPath && !segmentClearsAllies(self, goal, self, [base])) {
-    return orbitBase(self, base, nearestPath[1]);
+    return orbitBase(self, base, laneEntryPoint(nearestPath, base, self.radius + botObstacleRadius(base) + PATH_CLEARANCE));
   }
   return goal;
 }
@@ -114,10 +114,10 @@ function laneObjective(self: BotObservation["self"], allies: BotEntity[], laneIn
  * Steps around the allied base toward the point where the lane's road leaves it.
  * Each step spans at most 45° on a radius whose chords stay clear of the base.
  */
-function orbitBase(self: BotObservation["self"], base: BotEntity, laneCorner: Point): Point {
+function orbitBase(self: BotObservation["self"], base: BotEntity, laneEntry: Point): Point {
   const clearance = self.radius + botObstacleRadius(base) + PATH_CLEARANCE;
   const radius = clearance / Math.cos(Math.PI / 8) + 2;
-  const exitAngle = Math.atan2(laneCorner.y - base.y, laneCorner.x - base.x);
+  const exitAngle = Math.atan2(laneEntry.y - base.y, laneEntry.x - base.x);
   const currentAngle = Math.atan2(self.y - base.y, self.x - base.x);
   let delta = exitAngle - currentAngle;
   while (delta > Math.PI) delta -= 2 * Math.PI;

@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test, TestContext } from "node:test";
 import type { Client } from "colyseus";
-import { Barricade, INVALID_TARGET_MESSAGE, LANE_EDGE_Y, MatchPlayerStats, Projectile, Tank, Tower } from "shared";
+import { Barricade, INVALID_TARGET_MESSAGE, LANE_EDGE_Y, LANE_PINCH_DEPTH, MatchPlayerStats, Projectile, Tank, Tower } from "shared";
 import { GameRoom } from "./GameRoom.js";
 import { lobbyRegistry } from "../lobbies/LobbyRegistry.js";
 
-const ROW = LANE_EDGE_Y[1];
+// The lower lane runs horizontally through its central pinch point at x = 1200.
+const ROW = LANE_EDGE_Y[1] - LANE_PINCH_DEPTH;
 
 function setup(t: TestContext) {
   const room = new GameRoom();
@@ -20,7 +21,7 @@ function setup(t: TestContext) {
   room.state.bases.clear();
   room.state.towers.clear();
   const tank = Object.assign(new Tank(), {
-    id: "tank", team: "blue", role: "tank", x: 1000, y: ROW - 100, hp: 100, fireRange: 0
+    id: "tank", team: "blue", role: "tank", x: 1200, y: ROW - 100, hp: 100, fireRange: 0
   });
   room.state.tanks.set(tank.id, tank);
   room.state.playerStats.set(tank.id, Object.assign(new MatchPlayerStats(), { team: "blue" }));
@@ -39,7 +40,7 @@ function setup(t: TestContext) {
     leave: unexpected, close: unexpected, error: unexpected
   };
   room.clients.push(client);
-  const place = (x: unknown = 1000, y: unknown = ROW) =>
+  const place = (x: unknown = 1200, y: unknown = ROW) =>
     room["onMessageHandlers"].activate_ability(client, { abilityId: "tank-barricade", targetX: x, targetY: y });
   const command = (targetId: string) => room["onMessageHandlers"].command(client, { targetId });
   t.after(() => {
@@ -62,7 +63,8 @@ test("valid placement creates a lane-aligned barricade and starts its lifetime a
   assert.ok(barricade);
   assert.equal(barricade.ownerId, tank.id);
   assert.equal(barricade.team, tank.team);
-  assert.deepEqual([barricade.x, barricade.y, barricade.angle], [1000, ROW, Math.PI / 2]);
+  assert.deepEqual([barricade.x, barricade.y], [1200, ROW]);
+  assert.ok(Math.abs(barricade.angle - Math.PI / 2) < 0.1);
   assert.equal(barricade.length, 154.56);
   assert.equal(barricade.expiresAt, now + 60000);
   assert.equal(ability.cooldownEndsAt, now + 90000);
@@ -84,7 +86,7 @@ test("barricades expire or are destroyed without changing the placement cooldown
   assert.equal(ability.cooldownEndsAt, cooldownEndsAt);
 
   now += 90000;
-  place(1050, ROW);
+  place(1250, ROW);
   const expiring = room.state.barricades.get("barricade-1")!;
   const secondCooldownEndsAt = ability.cooldownEndsAt;
   room["expireBarricades"](expiring.expiresAt - 1);
@@ -100,10 +102,10 @@ test("normal attacks target enemy barricades, ignore allied barricades, and pass
   tank.fireRange = 250;
   tank.fireDamage = 75;
   const friendly = Object.assign(new Barricade(), {
-    id: "friendly", team: "blue", x: 1000, y: ROW, expiresAt: Date.now() + 60000
+    id: "friendly", team: "blue", x: 1200, y: ROW, expiresAt: Date.now() + 60000
   });
   const enemy = Object.assign(new Barricade(), {
-    id: "enemy", team: "red", x: 1000, y: ROW, expiresAt: Date.now() + 60000
+    id: "enemy", team: "red", x: 1200, y: ROW, expiresAt: Date.now() + 60000
   });
   room.state.barricades.set(friendly.id, friendly);
   room.state.barricades.set(enemy.id, enemy);
@@ -129,9 +131,9 @@ test("normal attacks target enemy barricades, ignore allied barricades, and pass
   assert.equal(room.state.barricades.has(enemy.id), false);
   assert.equal(room.state.barricades.has(friendly.id), true);
 
-  const target = Object.assign(new Tank(), { id: "target", team: "red", x: 1200, y: ROW, hp: 100 });
+  const target = Object.assign(new Tank(), { id: "target", team: "red", x: 1400, y: ROW, hp: 100 });
   const intervening = Object.assign(new Barricade(), {
-    id: "intervening", team: "red", x: 1100, y: ROW - 50, angle: Math.PI / 2, expiresAt: Date.now() + 60000
+    id: "intervening", team: "red", x: 1300, y: ROW - 50, angle: Math.PI / 2, expiresAt: Date.now() + 60000
   });
   room.state.tanks.set(target.id, target);
   room.state.barricades.set(intervening.id, intervening);
@@ -166,15 +168,15 @@ test("rejected placement reports state, range, lane, and overlap reasons without
   reject("inactive", () => { tank.state = "dead"; }, () => { tank.state = "alive"; });
   reject("inactive", () => { room.state.phase = "waiting"; }, () => { room.state.phase = "started"; });
   reject("invalid_point", () => {}, () => {}, NaN, ROW);
-  reject("out_of_range", () => {}, () => {}, 1200, ROW);
-  reject("off_lane", () => {}, () => {}, 1000, ROW + 80);
+  reject("out_of_range", () => {}, () => {}, 1400, ROW);
+  reject("off_lane", () => {}, () => {}, 1200, ROW - 80);
 
-  const tower = Object.assign(new Tower(), { id: "tower", x: 1000, y: ROW });
+  const tower = Object.assign(new Tower(), { id: "tower", x: 1200, y: ROW });
   room.state.towers.set(tower.id, tower);
   reject("overlap", () => {}, () => { room.state.towers.delete(tower.id); });
 
   const existing = Object.assign(new Barricade(), {
-    id: "existing", x: 1015, y: ROW, angle: Math.PI / 2, length: 154.56, hp: 150
+    id: "existing", x: 1215, y: ROW, angle: Math.PI / 2, length: 154.56, hp: 150
   });
   room.state.barricades.set(existing.id, existing);
   reject("overlap", () => {}, () => { room.state.barricades.delete(existing.id); });

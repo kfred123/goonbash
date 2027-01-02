@@ -53,6 +53,16 @@ test("full scaled tower footprints clear every road including borders and stay i
   }
 });
 
+test("red towers mirror blue towers across the vertical arena center", () => {
+  const placements = getLaneTowerPlacements(blueBase, redBase);
+  for (const blue of placements.filter(tower => tower.team === "blue")) {
+    const red = placements.find(tower => tower.team === "red" && tower.laneIndex === blue.laneIndex
+      && tower.towerIndex === blue.towerIndex && Math.abs(tower.y - blue.y) < 1e-6);
+    assert.ok(red, `no red mirror for ${blue.laneIndex}/${blue.towerIndex}/${blue.side}`);
+    close(red.x, blueBase.x + redBase.x - blue.x);
+  }
+});
+
 test("footprint encloses stroked foundation, rotating cannon, ruin and server radius", () => {
   for (const [x, y] of [[22, 22], [-22, -18], [22, 4.5], [19.5, 13.5]]) {
     assert.ok(Math.hypot(x, y) * WORLD_SCALE.entity <= TOWER_FOOTPRINT_RADIUS);

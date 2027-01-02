@@ -9,11 +9,24 @@ interface RoadSegment {
   length: number;
   ux: number;
   uy: number;
+  /** The first segment of a lane also owns the round cap at its start. */
+  startsLane: boolean;
 }
+
+interface SegmentChunk {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  segments: RoadSegment[];
+}
+
+/** Consecutive segments per bounding-box chunk; keeps curved, densely sampled lanes cheap to query. */
+const SEGMENTS_PER_CHUNK = 8;
 
 /** The road union includes the rendered border, round joins, and endpoint caps. */
 export class VisionTerrain {
-  private readonly segments: RoadSegment[];
+  private readonly chunks: SegmentChunk[];
 
   constructor(
     readonly lanes: LanePoint[][] = ARENA_LANES,
@@ -21,11 +34,27 @@ export class VisionTerrain {
     readonly worldWidth = WORLD_WIDTH,
     readonly worldHeight = WORLD_HEIGHT
   ) {
-    this.segments = lanes.flatMap((lane) => lane.slice(1).map((to, index) => {
-      const from = lane[index];
-      const length = Math.hypot(to.x - from.x, to.y - from.y);
-      return { from, to, length, ux: length ? (to.x - from.x) / length : 1, uy: length ? (to.y - from.y) / length : 0 };
-    }));
+    const radius = width / 2;
+    this.chunks = lanes.flatMap((lane) => {
+      const segments: RoadSegment[] = lane.slice(1).map((to, index) => {
+        const from = lane[index];
+        const length = Math.hypot(to.x - from.x, to.y - from.y);
+        return { from, to, length, ux: length ? (to.x - from.x) / length : 1, uy: length ? (to.y - from.y) / length : 0, startsLane: index === 0 };
+      });
+      const chunks: SegmentChunk[] = [];
+      for (let start = 0; start < segments.length; start += SEGMENTS_PER_CHUNK) {
+        const chunk = segments.slice(start, start + SEGMENTS_PER_CHUNK);
+        const points = chunk.flatMap((segment) => [segment.from, segment.to]);
+        chunks.push({
+          minX: Math.min(...points.map((point) => point.x)) - radius,
+          maxX: Math.max(...points.map((point) => point.x)) + radius,
+          minY: Math.min(...points.map((point) => point.y)) - radius,
+          maxY: Math.max(...points.map((point) => point.y)) + radius,
+          segments: chunk
+        });
+      }
+      return chunks;
+    });
   }
 
   contains(point: LanePoint): boolean {
@@ -57,30 +86,38 @@ export class VisionTerrain {
       const end = Math.min(1, (-b + root) / a);
       if (start <= end) intervals.push([start, end]);
     };
-    for (const segment of this.segments) {
-      // Reject corridors whose bounding box cannot intersect this ray.
-      if (Math.max(from.x, to.x) < Math.min(segment.from.x, segment.to.x) - radius
-        || Math.min(from.x, to.x) > Math.max(segment.from.x, segment.to.x) + radius
-        || Math.max(from.y, to.y) < Math.min(segment.from.y, segment.to.y) - radius
-        || Math.min(from.y, to.y) > Math.max(segment.from.y, segment.to.y) + radius) continue;
-      const ox = from.x - segment.from.x;
-      const oy = from.y - segment.from.y;
-      let start = 0;
-      let end = 1;
-      const clip = (origin: number, delta: number, min: number, max: number) => {
-        if (Math.abs(delta) < 1e-12) return origin >= min && origin <= max;
-        const a = (min - origin) / delta;
-        const b = (max - origin) / delta;
-        start = Math.max(start, Math.min(a, b));
-        end = Math.min(end, Math.max(a, b));
-        return start <= end;
-      };
-      if (clip(ox * segment.ux + oy * segment.uy, dx * segment.ux + dy * segment.uy, 0, segment.length)
-        && clip(-ox * segment.uy + oy * segment.ux, -dx * segment.uy + dy * segment.ux, -radius, radius)) {
-        intervals.push([start, end]);
+    const rayMinX = Math.min(from.x, to.x);
+    const rayMaxX = Math.max(from.x, to.x);
+    const rayMinY = Math.min(from.y, to.y);
+    const rayMaxY = Math.max(from.y, to.y);
+    for (const chunk of this.chunks) {
+      if (rayMaxX < chunk.minX || rayMinX > chunk.maxX || rayMaxY < chunk.minY || rayMinY > chunk.maxY) continue;
+      for (const segment of chunk.segments) {
+        // Reject corridors whose bounding box cannot intersect this ray.
+        if (Math.max(from.x, to.x) < Math.min(segment.from.x, segment.to.x) - radius
+          || Math.min(from.x, to.x) > Math.max(segment.from.x, segment.to.x) + radius
+          || Math.max(from.y, to.y) < Math.min(segment.from.y, segment.to.y) - radius
+          || Math.min(from.y, to.y) > Math.max(segment.from.y, segment.to.y) + radius) continue;
+        const ox = from.x - segment.from.x;
+        const oy = from.y - segment.from.y;
+        let start = 0;
+        let end = 1;
+        const clip = (origin: number, delta: number, min: number, max: number) => {
+          if (Math.abs(delta) < 1e-12) return origin >= min && origin <= max;
+          const a = (min - origin) / delta;
+          const b = (max - origin) / delta;
+          start = Math.max(start, Math.min(a, b));
+          end = Math.min(end, Math.max(a, b));
+          return start <= end;
+        };
+        if (clip(ox * segment.ux + oy * segment.uy, dx * segment.ux + dy * segment.uy, 0, segment.length)
+          && clip(-ox * segment.uy + oy * segment.ux, -dx * segment.uy + dy * segment.ux, -radius, radius)) {
+          intervals.push([start, end]);
+        }
+        // Each joint is shared by two segments, so one circle per joint covers the round joins.
+        if (segment.startsLane) circle(segment.from);
+        circle(segment.to);
       }
-      circle(segment.from);
-      circle(segment.to);
     }
     intervals.sort((a, b) => a[0] - b[0]);
     let roadFraction = 0;

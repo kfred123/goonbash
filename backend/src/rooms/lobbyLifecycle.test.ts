@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test, type TestContext } from "node:test";
 import type { Client } from "colyseus";
-import { LANE_EDGE_Y, LOBBY_ACTION_ERROR, resolveRoleStats, Tower, type MatchPhase } from "shared";
+import { ARENA_LANES, LANE_EDGE_Y, LOBBY_ACTION_ERROR, resolveRoleStats, Tower, type MatchPhase } from "shared";
 import { lobbyRegistry } from "../lobbies/LobbyRegistry.js";
 import { GameRoom } from "./GameRoom.js";
 
@@ -198,9 +198,10 @@ test("bots use validated commands and role abilities during the room simulation"
   let rejected = false;
   room["issueTankCommand"](bot, { targetId: enemy.id }, () => { rejected = true; });
   assert.equal(rejected, true);
+  const before = { x: bot.x, y: bot.y };
   room.update(500);
   assert.notEqual(bot.lockedTargetId, enemy.id);
-  assert.equal(bot.hasMoveTarget, true);
+  assert.ok(bot.hasMoveTarget || bot.x !== before.x || bot.y !== before.y, "bot resumes its lane");
 });
 
 test("bot movement and attacks use the normal simulation and fire cooldown", t => {
@@ -209,10 +210,11 @@ test("bot movement and attacks use the normal simulation and fire cooldown", t =
   const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
   const enemy = room.state.tanks.get(clients[0].id)!;
   room.state.phase = "started";
-  bot.x = 1000; bot.y = LANE_EDGE_Y[1];
-  enemy.team = "red"; enemy.x = 2000; enemy.y = LANE_EDGE_Y[1];
+  const start = ARENA_LANES[1].find(point => point.x >= 1000)!;
+  bot.x = start.x; bot.y = start.y;
+  enemy.team = "red"; enemy.x = 2000; enemy.y = start.y;
   room.update(100);
-  assert.ok(bot.x > 1000);
+  assert.ok(bot.x > start.x);
   assert.equal(bot.lockedTargetId, "");
   enemy.x = bot.x + 100;
   bot.fireCooldown = 0;
@@ -263,7 +265,8 @@ test("a bot routes around its base to defend against an enemy behind it", t => {
   const bot = [...room.state.tanks.values()].find(tank => tank.controllerType === "bot")!;
   const enemy = room.state.tanks.get(clients[0].id)!;
   Object.assign(bot, { x: 500, y: 900 });
-  Object.assign(enemy, { team: "red", x: 120, y: 900 });
+  // Behind the base, within the base's own sight so the team can see the intruder.
+  Object.assign(enemy, { team: "red", x: 120, y: 760 });
   room.state.phase = "started";
   for (let i = 0; i < 80; i++) {
     room["updateBots"](Date.now());

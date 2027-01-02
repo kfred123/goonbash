@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test, type TestContext } from "node:test";
 import type { Client } from "colyseus";
-import { Base, Barricade, BLUE_BASE_POSITION, GameState, Minion, RED_BASE_POSITION, Tank, Tower } from "shared";
+import { ARENA_LANES, Base, Barricade, BLUE_BASE_POSITION, GameState, Minion, RED_BASE_POSITION, Tank, Tower } from "shared";
 import { GameRoom, MAX_MINIONS_PER_TEAM_LANE, MAX_PENDING_MINIONS_PER_TEAM_LANE } from "./GameRoom.js";
 import { COLLISION_TOLERANCE, isClearPosition, movementBlockers, type CollisionBody } from "./collision.js";
 import { moveMinion, type MinionDetour } from "./minionMovement.js";
@@ -635,4 +635,47 @@ test("sustained blocked spawns keep the pending queue bounded and recover once s
   parkMinions(room);
   for (const count of laneCounts(room).values()) assert.ok(count <= MAX_MINIONS_PER_TEAM_LANE);
   assert.ok(room.state.minions.size + room["pendingMinions"].size <= 4 * MAX_MINIONS_PER_TEAM_LANE);
+});
+
+/** Arc-length distance along `path` of the point on it nearest to `point`. */
+function progressAlong(path: { x: number; y: number }[], point: { x: number; y: number }) {
+  let travelled = 0;
+  let best = { distance: Infinity, progress: 0 };
+  for (let index = 1; index < path.length; index++) {
+    const from = path[index - 1], to = path[index];
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const length = Math.hypot(dx, dy);
+    const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / (length * length)));
+    const distance = Math.hypot(point.x - from.x - t * dx, point.y - from.y - t * dy);
+    if (distance < best.distance) best = { distance, progress: travelled + t * length };
+    travelled += length;
+  }
+  return best;
+}
+
+test("a minion follows each curved lane from its base into the enemy base with steady progress", (t) => {
+  for (const [laneIndex, lane] of ARENA_LANES.entries()) {
+    for (const team of ["blue", "red"] as const) {
+      const { room } = setup(t);
+      room.state.bases.clear();
+      room.state.towers.clear();
+      const path = team === "blue" ? lane : [...lane].reverse();
+      const unit = Object.assign(new Minion(), {
+        id: `${team}-${laneIndex}`, team, x: path[0].x, y: path[0].y, waypointX: path[1].x, waypointY: path[1].y
+      });
+      room.state.minions.set(unit.id, unit);
+      room["minionPaths"].set(unit.id, path.slice(2).map(point => ({ ...point })));
+      let progress = 0;
+      for (let tick = 0; tick < 20000 && room["minionPaths"].get(unit.id)!.length > 0; tick++) {
+        room["updateMinionMovement"](1 / 30);
+        const current = progressAlong(path, unit);
+        assert.ok(current.distance < 1, `${team} minion left lane ${laneIndex} at ${unit.x},${unit.y}`);
+        assert.ok(current.progress >= progress - 1e-6, `${team} minion moved backwards on lane ${laneIndex}`);
+        progress = current.progress;
+      }
+      room["updateMinionMovement"](10);
+      const end = path[path.length - 1];
+      assert.ok(Math.hypot(unit.x - end.x, unit.y - end.y) < 1, `${team} minion did not reach the end of lane ${laneIndex}`);
+    }
+  }
 });
