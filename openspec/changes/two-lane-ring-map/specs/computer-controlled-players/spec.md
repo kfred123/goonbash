@@ -27,4 +27,4 @@ Each living bot SHALL commit to one lane when it first acts and again after each
 
 #### Scenario: A bot behind its base walks around it
 - **WHEN** the allied base stands between a bot and its committed lane
-- **THEN** the bot steers around the base toward that lane's corner and reaches the lane
+- **THEN** the bot steers around the base toward the point where that lane leaves the base and reaches the lane
