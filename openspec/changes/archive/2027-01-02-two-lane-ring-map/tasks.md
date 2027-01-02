@@ -34,7 +34,7 @@
   - minions of both teams use both lanes
   - the minimap shows a 2:1 arena
   - the camera cannot scroll beyond 1200 height
-- [ ] 4.2 Open `frontend/tests/android.html` and verify that the Android landscape layout fits the 2400×1200 arena.
+- [x] 4.2 Open `frontend/tests/android.html` and verify that the Android landscape layout fits the 2400ï¿½1200 arena.
 
 ## 5. Tactical bot lanes
 

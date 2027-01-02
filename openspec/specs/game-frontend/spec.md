@@ -32,7 +32,8 @@ The frontend SHALL render the 2D game world using an HTML5 canvas engine, includ
 
 #### Scenario: Streets match lane paths
 - **WHEN** the arena is rendered
-- **THEN** the drawn street for each lane visually follows that lane's actual path (diagonal-straight-diagonal for the outer lanes, straight for the middle lane) rather than a fixed, independently authored tile layout
+- **THEN** the drawn street for each of the two lanes visually follows that lane's actual smooth curved path, with rounded transitions and no right-angled corners, rather than a fixed, independently authored tile layout
+- **AND** the two lanes together form one closed road loop through both bases, with grass and no street between them, including at the central pinch point
 
 #### Scenario: Rendering combat feedback
 - **WHEN** a projectile is added to or removed from the replicated game state, or a unit's HP changes
